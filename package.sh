@@ -1,0 +1,11 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+python3 - <<'PY'
+from pathlib import Path
+from zipfile import ZipFile,ZIP_DEFLATED
+with ZipFile('Observer.zip','w',compression=ZIP_DEFLATED) as z:
+ for pat in ['*.py','*.ts','*.tsx','*.css','*.json','*.sh','*.html','*.md','.env.example','.gitignore','models.sha256','requirements.*','public/audio.js','captures/[0-9]*.png','captures/home.png','docs/*','tests/**/*.py','tests/*.sh','examples/**/*.py','examples/**/*.md']:
+  for path in Path('.').glob(pat):
+   if path.is_file():z.write(path,Path('Observer')/path)
+PY

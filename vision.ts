@@ -1,0 +1,116 @@
+import {
+  FilesetResolver,
+  FaceLandmarker,
+  HandLandmarker,
+  PoseLandmarker,
+} from "@mediapipe/tasks-vision";
+let face: FaceLandmarker, pose: PoseLandmarker, hand: HandLandmarker;
+const opts = (name: string) => ({
+  baseOptions: { modelAssetPath: "/" + name + ".task" },
+});
+const xy = (p: any) => [p.x, p.y];
+// Use a small border strip so movement of a central face contributes less.
+let prev: Uint8ClampedArray | undefined,
+  prevTime = -1,
+  prevGeneration = -1;
+function motion(bitmap: ImageBitmap, time: number, generation: number) {
+  const ctx = new OffscreenCanvas(48, 32).getContext("2d")!;
+  ctx.drawImage(bitmap, 0, 0, 48, 32);
+  const img = ctx.getImageData(0, 0, 48, 32).data;
+  let significant = false;
+  if (
+    prev &&
+    generation === prevGeneration &&
+    time > prevTime &&
+    time - prevTime < 250
+  ) {
+    let base = 0,
+      min = Infinity;
+    for (let dx = -2; dx <= 2; dx++)
+      for (let dy = -2; dy <= 2; dy++) {
+        let cost = 0;
+        for (let y = 2; y < 30; y++)
+          for (let x = 2; x < 46; x++) {
+            if (x > 8 && x < 39 && y > 6 && y < 25) continue;
+            cost += Math.abs(
+              img[(48 * y + x) * 4 + 1] -
+                prev[(48 * (y + dy) + x + dx) * 4 + 1],
+            );
+          }
+        if (!dx && !dy) base = cost;
+        min = Math.min(min, cost);
+      }
+    significant = base > 9000 && min < base * 0.5;
+  }
+  prev = img;
+  prevTime = time;
+  prevGeneration = generation;
+  return significant;
+}
+self.onmessage = async ({
+  data: { bitmap, time, body, hands, generation },
+}) => {
+  try {
+    const files = await FilesetResolver.forVisionTasks("/wasm", true);
+    face ??= await FaceLandmarker.createFromOptions(files, {
+      ...opts("face_landmarker"),
+      numFaces: 5,
+    });
+    const faces = face.detect(bitmap).faceLandmarks.map((points) => {
+      const xs = points.map((p) => p.x),
+        ys = points.map((p) => p.y);
+      return {
+        box: [
+          Math.min(...xs),
+          Math.min(...ys),
+          Math.max(...xs),
+          Math.max(...ys),
+        ],
+        pts: [468, 473, 61, 291, 13, 14, 1].map((i) => xy(points[i])),
+      };
+    });
+    let lines: any[] = [];
+    if (body) {
+      pose ??= await PoseLandmarker.createFromOptions(
+        files,
+        opts("pose_landmarker_lite"),
+      );
+      for (const p of pose.detect(bitmap).landmarks)
+        lines.push([15, 13, 11, 12, 14, 16].map((i) => xy(p[i])));
+    }
+    if (hands) {
+      hand ??= await HandLandmarker.createFromOptions(files, {
+        ...opts("hand_landmarker"),
+        numHands: 2,
+      });
+      for (const p of hand.detect(bitmap).landmarks)
+        for (let i = 1; i <= 17; i += 4)
+          lines.push([0, i, i + 1, i + 2, i + 3].map((j) => xy(p[j])));
+    }
+    const ctx = new OffscreenCanvas(16, 16).getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0, 16, 16);
+    const low =
+      ctx
+        .getImageData(0, 0, 16, 16)
+        .data.reduce((s, v, i) => s + (i % 4 === 3 ? 0 : v), 0) <
+      30 * 768;
+    (self as any).postMessage(
+      {
+        time,
+        faces,
+        lines,
+        generation,
+        low,
+        shift: motion(bitmap, time, generation),
+        body,
+        hands,
+        bitmap,
+      },
+      [bitmap],
+    );
+  } catch (e) {
+    self.postMessage({ error: String(e), generation });
+  } finally {
+    bitmap.close();
+  }
+};

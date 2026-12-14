@@ -1,0 +1,15 @@
+data/
+tmp/
+.venv/
+node_modules/
+dist/
+.env
+models/
+public/*.task
+public/wasm/
+.models-attempted
+__pycache__/
+.pytest_cache/
+
+Observer.zip
+.ruff_cache/

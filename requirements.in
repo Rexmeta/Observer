@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+numpy
+webrtcvad-wheels
+python-multipart
+faster-whisper
+mcp<2
+aiortc
+httpx
+pytest
+playwright

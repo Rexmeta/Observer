@@ -1,0 +1,184 @@
+import time, os, tempfile, json, subprocess
+import pytest
+import numpy as np
+
+os.environ["OBSERVER_DATA"] = tempfile.mkdtemp()
+import core as c
+from signal_analysis import analyze, spans
+from fastapi.testclient import TestClient
+from adapters import rest
+from server import app
+import tools_mcp as tools
+
+
+def test_pitch():
+    signal = np.sin(2 * np.pi * 150 * np.arange(48000) / 16000) * 13000
+    signal[16000:24000] = 0
+    rows = analyze(signal.astype("<i2").tobytes())
+    assert abs(np.median([r[1] for r in rows if r[1]]) - 150) < 5
+    assert list(spans(rows, lambda x: x[0] < -40)) == [(1000, 1500)]
+    assert all(r[1] is None for r in analyze(bytes(16000)))
+
+
+def test_quotes():
+    d = {"words": [], "review": {}, "resolved": {}}
+
+    def setword(i, text, v=1):
+        c.word(
+            d,
+            dict(
+                id=str(i),
+                revision=v,
+                startMs=i * 100,
+                endMs=i * 100 + 100,
+                text=text,
+                speakerId="a",
+            ),
+        )
+
+    setword(1, "전체 5명")
+    setword(2, "전체 8명")
+    assert len(list(c.comparisons(d))) == 1
+    setword(2, "전체 5명", 2)
+    assert not list(c.comparisons(d))
+    setword(1, "초기 5명", 2)
+    setword(2, "현재 8명", 3)
+    assert not list(c.comparisons(d))
+
+
+def test_approval():
+    client = TestClient(app)
+    assert client.get("/ui/list").status_code == 403
+    client.get("/")
+    s = c.create("한국어")
+    url = "/ui/" + s
+    w = dict(id="x", revision=1, startMs=0, endMs=100, text="전체 5명")
+    assert client.post(url + "/words", json={"words": [w]}).is_success
+    payload = dict(
+        review=dict(
+            approver="평가자",
+            items=[
+                dict(name="경청", criteria="", opportunity=True, score=3, support="x")
+            ],
+        ),
+        threshold=-40,
+        versions={"x": 1},
+    )
+    assert client.post(url + "/approve", json=payload).is_success
+    original = c.report(c.get(s))
+    client.post(url + "/track", json={"0": {"faces": []}})
+    assert c.report(c.get(s)) == original
+    client.post(url + "/words", json={"words": [dict(w, revision=2, text="전체 8명")]})
+    assert not c.get(s)["approved"] and c.report(c.get(s)) == original
+    assert "support" not in c.get(s)["review"]["items"][0]
+    assert client.post(url + "/approve", json=payload).status_code == 409
+    c.remove(s)
+    assert not (c.root / s).exists()
+
+
+def test_api(monkeypatch):
+    monkeypatch.setenv("REST_KEYS", json.dumps(dict(a="abc", b="def")))
+    client = TestClient(rest)
+    assert client.post("/v1/sessions", json=dict(title="x")).status_code == 401
+    client.headers["authorization"] = "Bearer abc"
+    req = dict(title="x", sourceSystem="example", externalRunId="x")
+    s = client.post("/v1/sessions", json=req).json()["sessionId"]
+    assert client.post("/v1/sessions", json=req).json()["sessionId"] == s
+    url = "/v1/sessions/" + s
+    assert (
+        client.post(
+            url + "/media", files={"file": ("x", b"bad")}, data={"authorized": "true"}
+        ).status_code
+        == 422
+    )
+    assert client.get(url + "/report").status_code == 404
+    assert client.post(
+        url + "/utterances", json=dict(text="data", startMs=0, endMs=100)
+    ).is_success
+    assert len(client.get(url + "/events").json()["items"]) == 1
+    client.headers["authorization"] = "Bearer def"
+    assert client.get(url + "/events").status_code == 404
+    with pytest.raises(Exception):
+        tools.get_transcript(s)
+
+
+def test_mcp(monkeypatch):
+    s = c.create("mcp")
+    monkeypatch.setenv("MCP_WRITE", "")
+    with pytest.raises(PermissionError):
+        tools.add_bookmark(s, 1, "test", "r")
+    monkeypatch.setenv("MCP_WRITE", "bookmark")
+    assert tools.add_bookmark(s, 1, "test", "r") == tools.add_bookmark(
+        s, 1, "test", "r"
+    )
+    assert len(c.get(s)["marks"]) == 1
+    with pytest.raises(ValueError):
+        tools.start_analysis("/tmp/file", "default", "r")
+    monkeypatch.setenv("MCP_TOKEN", "test")
+    with TestClient(tools.http_app(), base_url="http://127.0.0.1:9102") as client:
+        assert client.post("/mcp").status_code == 401
+        r = client.post(
+            "/mcp",
+            headers={
+                "authorization": "Bearer test",
+                "accept": "application/json, text/event-stream",
+            },
+            json={"jsonrpc": "2.0", "method": "tools/list", "id": 1},
+        )
+        assert len(r.json()["result"]["tools"]) == 7
+
+
+def test_file(monkeypatch):
+    p = c.root / "blank.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=180x320:d=2",
+            "-threads",
+            "1",
+            str(p),
+        ],
+        check=True,
+    )
+    s = c.create("no audio")
+    c.upload(s, p.open("rb"))
+    j = c.start(s)
+    if s in c.running:
+        c.running[s][1].set()
+
+    def wait():
+        for _ in range(300):
+            if s not in c.running:
+                return
+            time.sleep(0.02)
+
+    wait()
+    assert c.status(j)["status"] == "cancelled"
+    j = c.start(s)
+    wait()
+    assert c.status(j)["status"] == "done" and "no audio" in c.get(s)["flags"]
+    c.remove(s)
+    assert not (c.root / s).exists()
+    s = c.create("disk")
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(c.shutil, "disk_usage", lambda _: SimpleNamespace(free=0))
+    with pytest.raises(c.HTTPException) as e:
+        c.upload(s, p.open("rb"))
+    assert e.value.status_code == 507 and not list((c.root / s).iterdir())
+
+
+def test_dates():
+    d = {
+        "words": [
+            dict(id=str(i), revision=1, speakerId="b", text=t)
+            for i, t in enumerate(["회의는 2026-05-01", "회의는 2026-06-01"])
+        ],
+        "resolved": {},
+    }
+    assert len(list(c.comparisons(d))) == 1
