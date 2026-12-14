@@ -457,9 +457,19 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
   const length = d.duration || words.at(-1)?.endMs || 0,
     offset = live ? Math.max(0, at - 60000) : 0,
     index = live ? rows.length - 1 : Math.floor(at / 20);
+  const [cuts, save] = useState<any[]>(d.cuts || []),
+    [open, view] = useState("");
   const marks = useMemo(
     () =>
       [
+        ...cuts.map((c) => ({
+          atMs: c.time,
+          note: "P" + c.person + " · " + c.kind,
+          show: () => {
+            video.current?.pause();
+            view(c.id);
+          },
+        })),
         ...d.marks,
         ...words.map((w: any) => ({ atMs: w.startMs, note: w.text })),
         ...spans(rows, (r) => r[2], 200).map(([a]) => ({
@@ -469,7 +479,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
       ]
         .sort((a, b) => a.atMs - b.atMs)
         .map((m, i) => ({ ...m, n: String(i + 1).padStart(2, "0") })),
-    [words, d.marks, rows],
+    [words, d.marks, rows, cuts],
   );
   const seek = (a: number, play = false) => {
     if (live || d.liveEnded) return;
@@ -493,6 +503,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        document.querySelector(".cutView") ||
         tab ||
         live ||
         /INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName) ||
@@ -661,6 +672,8 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         <Tracking
           {...{ video, at, mirror, body, hands, live, visible }}
           session={d}
+          rows={rows}
+          {...{ cuts, save, open, view }}
           onFlag={flag}
         />
       </div>

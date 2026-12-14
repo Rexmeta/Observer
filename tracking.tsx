@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, tr, clock } from "./shared";
+import { CutView, measure } from "./cuts";
 type P = number[];
 const lime = "#ceff78",
   mint = "#74dad3",
@@ -63,20 +64,84 @@ export function Tracking({
   live,
   onFlag,
   visible,
+  rows,
+  cuts,
+  save,
+  open,
+  view,
 }: any) {
   const overlay = useRef<HTMLCanvasElement>(null),
     eyes = useRef<HTMLCanvasElement>(null),
     mouth = useRef<HTMLCanvasElement>(null);
   const [status, set] = useState("…"),
     [compare, show] = useState<any>(null);
+  const [people, list] = useState<number[]>([]),
+    [focus, select] = useState(0),
+    [zoom, Z] = useState(false);
+
+  const state = useRef<any>({
+    tracks: [],
+    seq: Math.max(0, ...cuts.map((x:any) => x.person)),
+    id: 0,
+    locked: false,
+  });
+  const controls = useRef<any>({});
+  const refs = useRef<any>({});
+  refs.current = { rows, words: session.words, cuts, zoom };
+  function capture(kind: string, manual: boolean) {
+    const st = state.current,
+      item = st.latest;
+    if (!item || live || !session.ready || !visible) return;
+    const id = [
+      item.time,
+      kind,
+      ...item.face.box.map((v: number) => Math.round(v * 100)),
+    ].join("-");
+    if (!refs.current.cuts.some((x: any) => x.id === id)) {
+      const cut = {
+        ...item,
+        kind,
+        id,
+        word:
+          kind === "repeat"
+            ? refs.current.words.find(
+                (w: any) =>
+                  !w.withdrawn && w.startMs <= item.time && w.endMs > item.time,
+              )?.revision
+            : null,
+        history: st.history.slice(-80),
+      };
+      refs.current.cuts = [...refs.current.cuts, cut];
+      save((old: any[]) => [...old, cut].sort((a, b) => a.time - b.time));
+      api(session.id + "/cut", cut).catch(() => {
+        save((old: any[]) => old.filter((x) => x.id !== id));
+        set(tr("저장 실패", "Save failed"));
+      });
+    }
+    if (manual) {
+      video.current.pause();
+      view(id);
+    }
+  }
   const cache = useRef<any>(session.tracking || {}),
-    choice = useRef<any>(null),
     frames = useRef<any[]>([]);
   const time = useRef(at);
   time.current = at;
   useEffect(() => {
     const v = video.current as HTMLVideoElement;
     if (!v || !visible) return;
+    const st = state.current;
+    if (st.live !== live) {
+      st.live = live;
+      st.tracks = [];
+      st.id = 0;
+      st.locked = false;
+      st.latest = null;
+      st.key = null;
+      list([]);
+      select(0);
+      Z(false);
+    }
     const worker = new Worker(new URL("./vision.ts", import.meta.url), {
       type: "module",
     });
@@ -107,10 +172,71 @@ export function Tracking({
       clear();
       const { w, h, c } = setup(main),
         W = v.videoWidth,
-        H = v.videoHeight,
-        s = Math.min(w / W, h / H),
+        H = v.videoHeight;
+      const faces = [...data.faces].sort((a, b) => a.box[0] - b.box[0]);
+      const prior = st.tracks as any[];
+      const nearby = (f: any, p: any) =>
+        Math.hypot(
+          f.pts[6][0] - p.pts[6][0],
+          ((f.pts[6][1] - p.pts[6][1]) * H) / W,
+        ) <
+        (p.box[2] - p.box[0]) * 0.42;
+      const tracks = faces.map((f: any) => {
+        const hits = prior.filter((p) => nearby(f, p));
+        const match =
+          hits.length === 1 &&
+          faces.filter((q: any) => nearby(q, hits[0])).length === 1;
+        return { ...f, ratio: H / W, id: match ? hits[0].id : ++st.seq };
+      });
+      if (st.restore) {
+        const target = st.restore;
+        st.restore = null;
+        const hits = tracks.filter((p: any) => nearby(p, target.face));
+        if (hits.length === 1) {
+          st.id = hits[0].id;
+          st.locked = false;
+          refs.current.zoom = true;
+          Z(true);
+        } else st.locked = true;
+      }
+      st.tracks = tracks;
+      if (st.id && !tracks.some((p: any) => p.id === st.id)) {
+        st.locked = true;
+        st.id = 0;
+        Z(false);
+      }
+      if (!st.id && tracks.length > 1) st.locked = true;
+      if (!st.locked && !st.id && tracks.length === 1) st.id = tracks[0].id;
+      const f = tracks.find((p: any) => p.id === st.id);
+      const ids = tracks
+        .map((p: any) => p.id)
+        .sort((a: number, b: number) => a - b);
+      if (st.key !== ids.join() || st.shown !== st.id) {
+        list(ids);
+        select(st.id);
+        st.key = ids.join();
+        st.shown = st.id;
+      }
+      let s = Math.min(w / W, h / H),
         x = (w - W * s) / 2,
         y = (h - H * s) / 2;
+      if (f && refs.current.zoom) {
+        const [l, u, r, d] = f.box;
+        s = Math.max(
+          s,
+          Math.min(w / (W * (r - l) * 1.65), h / (H * (d - u) * 1.42)),
+        );
+        const center = (l + r) / 2;
+        x = w / 2 - (mirror ? 1 - center : center) * W * s;
+        y = h / 2 - ((u + d) / 2) * H * s;
+        c.fillStyle = "#02090a";
+        c.fillRect(0, 0, w, h);
+        c.save();
+        c.translate(x + (mirror ? W * s : 0), y);
+        c.scale(mirror ? -1 : 1, 1);
+        c.drawImage(source, 0, 0, W * s, H * s);
+        c.restore();
+      }
       const point = ([a, b]: P) => [
         x + (mirror ? 1 - a : a) * W * s,
         y + b * H * s,
@@ -119,35 +245,32 @@ export function Tracking({
         ...point([mirror ? r : a, b]),
         ...point([mirror ? a : r, d]),
       ];
-      const faces = data.faces;
+
       if (data.low) onFlag("low light");
       if (data.shift) onFlag("possible camera motion");
       for (const path of data.lines) line(c, mint, ...path.map(point));
-      candidates = faces.map((f: any) => ({ ...f, screen: rect(f.box) }));
-      let f: any;
-      if (choice.current != null) {
-        f = faces[choice.current];
-        choice.current = null;
-        locked = false;
+      candidates = tracks.map((p: any) => ({ ...p, screen: rect(p.box) }));
+      for (const p of candidates) {
+        if (p !== f && p.id !== st.id) corners(c, p.screen, mint, 14);
+        const [left, top] = p.screen;
+        c.fillStyle = p.id === st.id ? lime : mint;
+        c.fillRect(left, Math.max(1, top - 23), 45, 21);
+        c.fillStyle = "#081518";
+        c.fillText("P" + p.id, left + 5, Math.max(1, top - 23) + 15);
+      }
+      locked = st.locked;
+      if (!f || f.id !== last?.id) {
+        st.latest = null;
+        st.history = [];
+        frames.current = [];
         last = null;
-      } else if (last) {
-        const distance = (p: any) =>
-          Math.hypot(
-            p.pts[6][0] - last.pts[6][0],
-            p.pts[6][1] - last.pts[6][1],
-          );
-        const matches = faces.filter(
-          (p: any) => distance(p) < (last.box[2] - last.box[0]) * 0.38,
-        );
-        if (matches.length === 1) f = matches[0];
-        else locked = true;
-      } else if (!locked && faces.length === 1) f = faces[0];
-      else if (faces.length > 1) locked = true;
+        lastShown = -1;
+      }
       if (!f) {
         last = null;
         lastShown = -1;
         frames.current = [];
-        for (const { screen } of candidates) corners(c, screen, mint, 14);
+
         set(
           locked ? tr("얼굴 선택", "Select face") : tr("얼굴 없음", "No face"),
         );
@@ -161,6 +284,57 @@ export function Tracking({
         t - lastShown < 200
           ? Math.abs(position(f) - position(last)) * 100
           : null;
+      const sample = measure(f, t);
+      if (t !== lastShown) {
+        if (t < lastShown || t - lastShown > 300) st.history = [];
+        const history = st.history as any[];
+        history.push(sample);
+        if (history.length > 120) history.shift();
+        st.latest = { face: f, person: f.id, time: t };
+        const prev = history.find((p) => t - p.t <= 600);
+        if (
+          !live &&
+          !data.low &&
+          !data.shift &&
+          prev &&
+          t - prev.t >= 240 &&
+          history.length >= 4 &&
+          (!st.cool || Math.abs(t - st.cool) > 2500)
+        ) {
+          const word = refs.current.words.find(
+            (a: any) => !a.withdrawn && a.startMs <= t && t < a.endMs,
+          );
+          const audio = refs.current.rows.slice(
+            Math.max(0, Math.floor(t / 20) - 30),
+            Math.floor(t / 20),
+          );
+          const hz = audio
+            .filter((r: any) => r[2] && r[1])
+            .map((r: any) => r[1])
+            .sort((a: number, b: number) => a - b);
+          const kind =
+            Math.abs(sample.tilt - prev.tilt) > 7
+              ? "tilt"
+              : sample.brow - prev.brow > 5
+                ? "brow"
+                : Math.abs(sample.mouth - prev.mouth) > 10
+                  ? "mouth"
+                  : word &&
+                      word.startMs >= prev.t &&
+                      /(?:^|\s)([^\s,.!?]+(?:\s+[^\s,.!?]+)?)[,.!?]*\s+\1(?=[,.!?\s]|$)/iu.test(
+                        word.text,
+                      )
+                    ? "repeat"
+                    : hz.length >= 15 &&
+                        audio.at(-1)?.[1] > hz[Math.floor(hz.length / 2)] * 1.35
+                      ? "pitch"
+                      : "";
+          if (kind) {
+            capture(kind, false);
+            st.cool = t;
+          }
+        }
+      }
       last = f;
       lastShown = t;
       const box = rect(f.box),
@@ -282,7 +456,12 @@ export function Tracking({
         lastShown = -1;
       }
       const found = cache.current[t];
-      if (found && found.body === body && found.hands === hands) {
+      if (
+        found &&
+        found.faces.every((p: any) => p.brows) &&
+        found.body === body &&
+        found.hands === hands
+      ) {
         draw(t, found);
         return;
       }
@@ -308,7 +487,15 @@ export function Tracking({
     function reset() {
       generation++;
       clear();
-      if (last && candidates.length > 1) locked = true;
+      st.locked = st.locked || candidates.length > 1;
+      st.tracks = [];
+      st.latest = null;
+      st.id = 0;
+      st.key = null;
+      candidates = [];
+      list([]);
+      select(0);
+      Z(false);
       last = null;
       lastShown = -1;
       frames.current = [];
@@ -322,10 +509,27 @@ export function Tracking({
           e.offsetX >= x && e.offsetX <= r && e.offsetY >= y && e.offsetY <= b,
       );
       if (j >= 0) {
-        choice.current = j;
-        tick(current);
+        controls.current.choose(candidates[j].id);
       }
     }
+    controls.current = {
+      choose: (id: number) => {
+        if (!st.tracks.some((p: any) => p.id === id)) return;
+        st.id = id;
+        st.locked = false;
+        st.latest = null;
+        last = null;
+        frames.current = [];
+        refs.current.zoom = true;
+        Z(true);
+        tick(current);
+      },
+      toggle: () => {
+        refs.current.zoom = !refs.current.zoom;
+        Z(refs.current.zoom);
+        tick(current);
+      },
+    };
     const resize = new ResizeObserver(() => tick(current));
     resize.observe(main);
     main.addEventListener("click", click);
@@ -346,10 +550,58 @@ export function Tracking({
       v.removeEventListener("loadeddata", redraw);
       v.removeEventListener("seeked", redraw);
     };
-  }, [mirror, body, hands, visible, session.ready]);
+  }, [mirror, body, hands, visible, session.ready, live]);
   return (
     <>
       <canvas className="overlay" ref={overlay} hidden={!visible} />
+      {visible && (
+        <div className="focusbar">
+          {people.length > 1 && !focus && (
+            <span>{tr("얼굴 선택", "Select face")}</span>
+          )}
+          {people.map((id) => (
+            <button
+              key={id}
+              aria-pressed={id === focus}
+              onClick={() => controls.current.choose(id)}
+            >
+              P{id}
+            </button>
+          ))}
+          {!!focus && (
+            <button onClick={() => controls.current.toggle()}>
+              {zoom ? tr("전체", "Wide") : tr("확대", "Focus")}
+            </button>
+          )}
+          {!live && session.ready && (
+            <>
+              {!!focus && (
+                <button onClick={() => capture("mouth", true)}>
+                  {tr("+ 관찰 컷", "+ Cut")}
+                </button>
+              )}
+              {!!cuts.length && (
+                <button
+                  onClick={() => {
+                    video.current.pause();
+                    view(cuts.at(-1).id);
+                  }}
+                >
+                  CUTS · {cuts.length}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {open && (
+        <CutView
+          {...{ cuts, open, view, session, video, rows }}
+          restore={(cut: any) => {
+            state.current.restore = cut;
+          }}
+        />
+      )}
       <section className="face">
         <label>
           FACE TRACKING <small>{visible ? status : "OFF"}</small>

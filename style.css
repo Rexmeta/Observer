@@ -702,3 +702,197 @@ a {
   color: var(--mint);
   text-underline-offset: 3px;
 }
+.focusbar {
+  grid-area: 1/1/4/2;
+  position: relative;
+  align-self: end;
+  justify-self: center;
+  display: flex;
+  z-index: 3;
+  margin-bottom: 8px;
+  max-width: 100%;
+  overflow: auto;
+  background: #081518e6;
+  border-radius: 5px;
+  font: 13px var(--mono);
+  align-items: center;
+}
+.focusbar:empty {
+  display: none;
+}
+.focusbar span {
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.focusbar button {
+  min-width: max-content;
+  padding: 6px 10px;
+}
+.focusbar button[aria-pressed="true"],
+.cutView button[aria-pressed="true"] {
+  background: var(--lime);
+  color: var(--bg);
+}
+.caption {
+  padding-bottom: max(46px, 5%);
+}
+.cutView {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  z-index: 20;
+  padding: 0 4.7vw 3vh;
+  overflow: auto;
+}
+.cutView header {
+  padding: 0;
+}
+.cutView header strong {
+  font-size: 1.7em;
+}
+.cutView b,
+.cutView label {
+  font-family: var(--mono);
+  color: var(--lime);
+  font-weight: bold;
+}
+.cutGrid {
+  display: grid;
+  grid-template-columns: 71fr 29fr;
+  gap: 1.25vw;
+  height: 88vh;
+}
+.freeze {
+  height: 72%;
+  position: relative;
+  background: black;
+  outline: 2px solid var(--lime);
+}
+.freeze canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.freeze b {
+  position: absolute;
+  top: 3%;
+  right: 3%;
+  padding: 0.35em 0.8em;
+  color: white;
+  background: var(--bg);
+}
+.freeze b:first-of-type {
+  left: 3%;
+  right: auto;
+  background: var(--peach);
+  color: var(--bg);
+}
+.freeze div {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  padding: 6% 3% 2%;
+  background: linear-gradient(transparent, #000c);
+  font-weight: bold;
+}
+.freeze span {
+  float: right;
+  font-family: var(--mono);
+}
+.curve {
+  height: 22%;
+  margin-top: 3vh;
+}
+.curve svg {
+  display: block;
+  width: 100%;
+  height: 65%;
+  margin-top: 1vh;
+  background:
+    linear-gradient(#2a424755 1px, transparent 1px),
+    linear-gradient(90deg, #2a424755 1px, transparent 1px);
+  background-size: 12.5% 33%;
+}
+.cutGrid aside {
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.segments,
+.modes,
+.wide {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 2vh;
+}
+.segments button {
+  flex: 1;
+  background: #455f60;
+  padding: 0;
+  height: 6px;
+  min-width: 5px;
+}
+.cutView h1 {
+  font-size: 2em;
+  margin: 0.4em 0;
+}
+.cutView h2 {
+  color: var(--peach);
+  font-size: 1.4em;
+}
+.metric {
+  font: bold 2.1em var(--mono);
+  margin: 0.35em 0;
+}
+.detail {
+  padding: 1em;
+  background: var(--panel);
+  border-left: 3px solid var(--lime);
+  margin: 2vh 0;
+}
+.detail p {
+  margin: 0.5em 0;
+  color: var(--fg);
+}
+.wide video {
+  width: 44%;
+  max-height: 15vh;
+  margin-right: 1em;
+}
+.modes {
+  flex-wrap: wrap;
+  font-size: 0.85em;
+}
+@media (max-width: 850px), (max-aspect-ratio: 6/5) {
+  .focusbar {
+    position: absolute;
+    top: calc(62px + 56.25vw - 34px);
+    left: 0;
+    right: 0;
+    justify-self: center;
+    font-size: 11px;
+  }
+  .cutGrid {
+    display: block;
+    height: auto;
+  }
+  .freeze {
+    height: 51vw;
+  }
+  .cutView header strong {
+    font-size: 1em;
+  }
+  .curve {
+    height: 130px;
+  }
+  .cutView header {
+    height: 62px;
+  }
+  .cutView .row button {
+    padding: 0.45em;
+  }
+}
+.markers .cutMark {
+  background: var(--lime);
+  color: var(--bg);
+}

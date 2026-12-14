@@ -54,6 +54,7 @@ export function Review({
   const [version, setVersion] = useState(-1),
     [draft, change] = useState<any>({}),
     [pair, select] = useState(["", ""]);
+  const [check, checkSet] = useState(localStorage.crosscheck === "1");
   const words = d.words.filter((w: any) => !w.withdrawn);
   const report = d.reports.at(version);
   const send = async (action: string, data: any) => {
@@ -230,28 +231,52 @@ export function Review({
                 {words.find((w: any) => w.id === p)?.text}
               </div>
             ))}
-            {d.pairs.map((x: any) => (
-              <fieldset key={x.id}>
-                {[x.left, x.right].map((w) => (
-                  <button
-                    key={w.id}
-                    onClick={() => {
-                      seek(w.startMs);
-                      close();
-                    }}
-                  >
-                    {clock(w.startMs)} {w.text}
-                  </button>
-                ))}
-                <p>{x.answer ? t("해소됨", "Resolved") : question}</p>
-                {options(
-                  x.answer,
-                  (answer: string) =>
-                    answer && send("resolve", { id: x.id, answer }),
-                  t("후속 근거 연결", "Link follow-up"),
-                )}
-              </fieldset>
-            ))}
+            <label>
+              <input
+                type="checkbox"
+                checked={check}
+                onChange={(e) => {
+                  checkSet(e.target.checked);
+                  localStorage.crosscheck = e.target.checked ? "1" : "0";
+                }}
+              />
+              {t(
+                "진술 불일치 탐지 · 수량과 날짜",
+                "Check quantities and dates",
+              )}
+            </label>
+            {check && (
+              <p>
+                {t(
+                  "같은 화자와 맥락의 발언에서 발견한 차이입니다. 차이만으로 거짓말 여부를 판단할 수 없습니다.",
+                  "Differences in matched statements do not establish deception.",
+                )}{" "}
+                · {d.pairs.length}
+              </p>
+            )}
+            {check &&
+              d.pairs.map((x: any) => (
+                <fieldset key={x.id}>
+                  {[x.left, x.right].map((w) => (
+                    <button
+                      key={w.id}
+                      onClick={() => {
+                        seek(w.startMs);
+                        close();
+                      }}
+                    >
+                      {clock(w.startMs)} {w.text}
+                    </button>
+                  ))}
+                  <p>{x.answer ? t("해소됨", "Resolved") : question}</p>
+                  {options(
+                    x.answer,
+                    (answer: string) =>
+                      answer && send("resolve", { id: x.id, answer }),
+                    t("후속 근거 연결", "Link follow-up"),
+                  )}
+                </fieldset>
+              ))}
             {field("questions", t("확인 질문", "Open questions"))}
             <h3>
               {t("평가표", "Rubric")} · v{d.history.length || 1}

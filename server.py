@@ -193,6 +193,13 @@ def update(sid: str, action: str, b: dict):
                     word(d, Word(**w).model_dump())
             except ValueError:
                 raise HTTPException(422, "invalid utterance")
+        elif action == "cut":
+            if not d.get("ready") or not 0 <= b["time"] <= d["duration"]:
+                raise HTTPException(409)
+            cuts = d.setdefault("cuts", [])
+            if not any(x["id"] == b["id"] for x in cuts):
+                cuts.append(b)
+            return {"id": b["id"]}
         elif action == "mark":
             d["marks"].append(dict(id=uid(), atMs=b["atMs"], note=b["note"]))
         elif action == "end":

@@ -249,6 +249,7 @@ export function Timeline({
           (m: any) =>
             Math.abs(Math.min(w - 14, Math.max(14, x(m.atMs) * w)) - p) < 14,
         );
+      if (m?.show) return m.show();
       seek(m ? m.atMs : start + (span * p) / w);
     }
   };
@@ -295,8 +296,11 @@ export function Timeline({
               <button
                 key={m.n}
                 title={m.note}
-                onClick={() => seek(m.atMs)}
-                onDoubleClick={() => seek(m.atMs - 5000, true)}
+                onClick={m.show || (() => seek(m.atMs))}
+                className={m.show ? "cutMark" : ""}
+                onDoubleClick={
+                  m.show ? undefined : () => seek(m.atMs - 5000, true)
+                }
               >
                 {m.n}
               </button>
