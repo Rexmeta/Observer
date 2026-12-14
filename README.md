@@ -17,6 +17,20 @@ Linux, Python 3.12, uv 또는 venv와 pip, Node.js 22.12 이상과 npm, FFmpeg�
 - REST, MCP, 웹훅은 기본 비활성이다. [외부 연동 안내](docs/연동.md)와 examples를 참고한다. 외부 서비스가 꺼져도 로컬 UI는 동작한다.
 - `./package.sh`는 소스, 문서, 잠금 파일, 테스트, 캡처만 모아 Observer.zip을 만든다. 해당 파일이 있으면 설정에서 받을 수 있다. 개인 세션, .env, 미디어 및 모델 가중치는 포함하지 않는다.
 
+## Windows에서 실행
+
+Windows 10 또는 11의 64비트 환경에서 Python 3.12, Node.js 22.12 이상, FFmpeg를 설치한다. Python 설치 시 Python Launcher를 포함하고 Node.js와 FFmpeg의 실행 파일을 PATH에 추가한다. FFmpeg에는 libx264와 AAC 인코더가 필요하다. 새 PowerShell 또는 명령 프롬프트를 열고 저장소 폴더에서 실행한다.
+
+```powershell
+.\run-windows.bat
+```
+
+첫 실행은 Python 가상 환경과 npm 의존성을 설치하고 모델을 다운로드한 뒤 화면을 빌드한다. 브라우저에서 http://127.0.0.1:3000 을 연다. 실행 창에서 Ctrl+C를 누르면 종료된다. 카메라와 마이크는 Windows 및 브라우저 권한이 필요하다. 파일과 폴더 이름에 공백이 있어도 된다. 인터넷이 없는 재실행에는 첫 설치가 완료되어 있어야 한다.
+
+모델을 다시 받거나 확인하려면 각각 `py -3.12 windows_start.py --download-models`, `py -3.12 windows_start.py --check-models`를 사용한다. `.env.example`을 `.env`로 복사해 설정할 수 있다. Windows 실행기는 KEY=VALUE 형식과 따옴표로 감싼 값을 읽으며 셸 명령을 실행하지 않는다. Windows 설정은 로컬 사용자 계정과 저장 폴더의 접근 권한으로 보호한다.
+
+Windows용 자동화 검사는 `.github/workflows/windows.yml`에 있다. Windows 기기에서 직접 검증할 때는 FFmpeg를 설치한 후 `.venv\Scripts\python.exe -m pytest -q`를 실행한다.
+
 ## 사용법
 
 1. **영상 열기** 또는 파일 드롭 후 처리 권한을 확인한다. 컨테이너와 실제 코덱을 검사하고 원본을 유지한 채 H.264 재생본으로 변환한다. 분석 중 취소하면 원본과 완료된 구간을 보존한다. 재개 버튼으로 변환본과 완료된 30초 단위를 재사용한다. 변환 중 취소한 경우 변환부터 다시 시작한다.
