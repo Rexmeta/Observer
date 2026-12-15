@@ -1,3 +1,4 @@
+import { Feedback } from "./Feedback";
 import React, { useState } from "react";
 import { tr as t, api, clock, download, id } from "./shared";
 import { X, Plus, Check, FileDown } from "lucide-react";
@@ -40,6 +41,7 @@ function parseTime(s: string) {
 export function Review({
   tab,
   analyzing,
+  flushObservations,
   close,
   d,
   setD,
@@ -51,6 +53,10 @@ export function Review({
   threshold,
   rows,
 }: any) {
+  const [nv, setNv] = useState<any>();
+  React.useEffect(() => {
+    if (tab === "review") api(d.id + "/observations").then(setNv);
+  }, [tab, d.words]);
   const [version, setVersion] = useState(-1),
     [draft, change] = useState<any>({}),
     [pair, select] = useState(["", ""]);
@@ -66,15 +72,21 @@ export function Review({
     }
   };
   const save = (approve = false) =>
-    send(approve ? "approve" : "save", {
-      review,
-      threshold,
-      flags,
-      versions: Object.fromEntries(words.map((x: any) => [x.id, x.revision])),
-    }).then(() => {
-      setVersion(-1);
-      if (!approve) close();
-    });
+    flushObservations()
+      .then(() =>
+        send(approve ? "approve" : "save", {
+          review,
+          threshold,
+          flags,
+          versions: Object.fromEntries(
+            words.map((x: any) => [x.id, x.revision]),
+          ),
+        }),
+      )
+      .then(() => {
+        setVersion(-1);
+        if (!approve) close();
+      });
   const update = (obj: any) => setReview({ ...review, ...obj });
   const field = (k: string, text: string) => (
     <label>
@@ -220,6 +232,13 @@ export function Review({
           </>
         ) : (
           <>
+            <Feedback
+              data={nv}
+              seek={(ms: number) => {
+                close();
+                seek(ms);
+              }}
+            />
             <h3>{t("발언 대조", "Compare statements")}</h3>
             {pair.map((p, i) => (
               <div key={i}>
@@ -421,6 +440,7 @@ export function Review({
             {t("평가표", "Rubric")} v{report.rubricVersion} ·{" "}
             {t("승인자", "Reviewer")} {report.review.approver}
           </h2>
+          <Feedback data={report.nonverbal} />
           {report.review.items.map((x: any, i: number) => (
             <section key={i}>
               <h3>

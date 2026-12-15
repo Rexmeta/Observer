@@ -1,3 +1,4 @@
+import { meaning } from "./meaning";
 import React, { useRef, useState, useEffect } from "react";
 import { tr as t, clock } from "./shared";
 import { X, ChevronLeft, ChevronRight, Play } from "lucide-react";
@@ -194,8 +195,8 @@ export function CutView({
       ? "°"
       : "% IOD";
   const values = series.map((p) => p[1]),
-    lo = Math.min(0,...values),
-    hi = Math.max(0,...values),
+    lo = Math.min(0, ...values),
+    hi = Math.max(0, ...values),
     span = Math.max(hi - lo, 1);
   const value = audio
     ? rows[sample]?.[mode === "pitch" ? 1 : 0]
@@ -207,6 +208,36 @@ export function CutView({
   const quote = session.words.find(
     (w: any) => !w.withdrawn && w.startMs <= cut.time && w.endMs > cut.time,
   );
+  const before = series.filter(
+    ([time]) => time >= cut.time - 600 && time < cut.time - 120,
+  );
+  const base =
+    before.length >= 3
+      ? before.map((p) => p[1]).sort((a, b) => a - b)[
+          Math.floor(before.length / 2)
+        ]
+      : NaN;
+  const delta = value == null ? NaN : value - base;
+  const revised = mode === "repeat" && quote?.revision !== cut.word;
+  const observed =
+    mode === "repeat"
+      ? revised
+        ? t("원문이 수정됐습니다.", "Transcript revised.")
+        : t(
+            "한 발화 안에서 같은 표현이 이어집니다.",
+            "A phrase repeats in one utterance.",
+          )
+      : Number.isFinite(delta)
+        ? t("직전 0.6초 구간의 중앙값 ", "Prior 0.6 s median ") +
+          base.toFixed(1) +
+          unit +
+          " → " +
+          value.toFixed(1) +
+          unit
+        : t(
+            "이 시점의 측정값만 표시합니다.",
+            "Only the current measurement is available.",
+          );
   const nav = (i: number) => {
     view(cuts[i].id);
     choose(cuts[i].kind);
@@ -309,31 +340,30 @@ export function CutView({
               : titles[mode]}
           </h1>
           {quote && <h2>“{quote.text}”</h2>}
+          <p className="observed">{observed}</p>
+          <div className="detail">
+            <label>POSSIBLE MEANING</label>
+            <p>
+              {meaning(
+                mode,
+                revised ? NaN : mode === "repeat" ? 0 : delta,
+                !!quote,
+              )}
+            </p>
+          </div>
           <div className="metric" style={{ color }}>
             {value == null ? "—" : value.toFixed(1) + unit}
           </div>
-          <div className="detail">
-            <label>{t("측정 기준", "MEASUREMENT")}</label>
-            <p>
-              {audio
-                ? t(
-                    "혼합 트랙 전체의 측정값입니다. 화면 속 인물의 발화 여부는 별도로 확인하세요.",
-                    "Mixed audio. Verify the speaker independently.",
-                  )
-                : mode === "tilt"
-                  ? t(
-                      "두 눈 중심을 이은 선과 수평선 사이의 각도입니다.",
-                      "Angle to the horizontal axis.",
-                    )
-                  : t(
-                      "눈 사이 거리를 100으로 두고 측정한 " +
-                        (mode === "mouth"
-                          ? "위아래 입술 간격입니다."
-                          : "눈과 눈썹 사이의 평균 높이입니다."),
-                      "Measured relative to interocular distance.",
-                    )}
-            </p>
-          </div>
+          <small>
+            {audio
+              ? t("혼합 음성 · 화자 확인 필요", "Mixed audio · verify speaker")
+              : mode === "tilt"
+                ? t("눈 연결선과 수평선 사이 각도", "Eye line vs. horizontal")
+                : t(
+                    "눈 사이 거리를 100으로 환산한 값",
+                    "Relative to eye separation",
+                  )}
+          </small>
           <div className="wide">
             <video
               ref={wide}

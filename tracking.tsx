@@ -1,3 +1,4 @@
+import { observe } from "./observation";
 import React, { useEffect, useRef, useState } from "react";
 import { api, tr, clock } from "./shared";
 import { CutView, measure } from "./cuts";
@@ -63,6 +64,8 @@ export function Tracking({
   hands,
   live,
   onFlag,
+  observationBuffer,
+  notify,
   visible,
   rows,
   cuts,
@@ -81,7 +84,10 @@ export function Tracking({
 
   const state = useRef<any>({
     tracks: [],
-    seq: Math.max(0, ...cuts.map((x:any) => x.person)),
+    seq: Object.values(session.observations || {}).reduce<number>(
+      (m, x: any) => Math.max(m, x.track),
+      Math.max(0, ...cuts.map((x: any) => x.person)),
+    ),
     id: 0,
     locked: false,
   });
@@ -122,6 +128,7 @@ export function Tracking({
       video.current.pause();
       view(id);
     }
+    return id;
   }
   const cache = useRef<any>(session.tracking || {}),
     frames = useRef<any[]>([]);
@@ -168,17 +175,21 @@ export function Tracking({
       for (const el of [main, eyes.current, mouth.current]) if (el) setup(el);
     }
     function draw(t: number, data: any, source: CanvasImageSource = v) {
-      if (dead || Math.abs(t - current) > 180) return;
+      if (dead || Math.abs(t - current) > (live ? 450 : 200)) return;
       clear();
       const { w, h, c } = setup(main),
         W = v.videoWidth,
         H = v.videoHeight;
       const faces = [...data.faces].sort((a, b) => a.box[0] - b.box[0]);
       const prior = st.tracks as any[];
+      const center = (p: any) => [
+        (p.box[0] + p.box[2]) / 2,
+        (p.box[1] + p.box[3]) / 2,
+      ];
       const nearby = (f: any, p: any) =>
         Math.hypot(
-          f.pts[6][0] - p.pts[6][0],
-          ((f.pts[6][1] - p.pts[6][1]) * H) / W,
+          center(f)[0] - center(p)[0],
+          ((center(f)[1] - center(p)[1]) * H) / W,
         ) <
         (p.box[2] - p.box[0]) * 0.42;
       const tracks = faces.map((f: any) => {
@@ -258,8 +269,23 @@ export function Tracking({
         c.fillStyle = "#081518";
         c.fillText("P" + p.id, left + 5, Math.max(1, top - 23) + 15);
       }
+      const observation = observe(data, f, W, H, f?.id || 0);
+      observationBuffer.current.set(Math.floor(t / 200), observation);
+      if (data.degraded) onFlag("secondary detector unavailable");
+      if (f && observation.quality !== "usable") {
+        corners(c, rect(f.box), lime, 12);
+        if (st.latest) notify(null);
+        st.latest = null;
+        st.history = [];
+        last = null;
+        frames.current = [];
+        lastShown = t;
+        set(tr("위치만 추적", "Position only") + " · " + observation.quality);
+        return;
+      }
       locked = st.locked;
       if (!f || f.id !== last?.id) {
+        if (st.latest) notify(null);
         st.latest = null;
         st.history = [];
         frames.current = [];
@@ -293,7 +319,6 @@ export function Tracking({
         st.latest = { face: f, person: f.id, time: t };
         const prev = history.find((p) => t - p.t <= 600);
         if (
-          !live &&
           !data.low &&
           !data.shift &&
           prev &&
@@ -330,7 +355,37 @@ export function Tracking({
                       ? "pitch"
                       : "";
           if (kind) {
-            capture(kind, false);
+            const id = capture(kind, false);
+            const names: Record<string, string> = {
+              tilt: tr("눈 연결선 기울기", "Eye line"),
+              brow: tr("눈썹 높이", "Brow height"),
+              mouth: tr("입술 간격", "Lip opening"),
+              repeat: tr("표현 반복", "Repeated phrase"),
+              pitch: tr("혼합 음성 높이", "Mixed pitch"),
+            };
+            const delta =
+              kind === "repeat"
+                ? 0
+                : kind === "pitch"
+                  ? audio.at(-1)[1] - hz[Math.floor(hz.length / 2)]
+                  : (sample as any)[kind] - prev[kind];
+            const label =
+              names[kind] +
+              (kind === "repeat"
+                ? ""
+                : " Δ " +
+                  (delta > 0 ? "+" : "") +
+                  delta.toFixed(1) +
+                  (kind === "tilt" ? "°" : kind === "pitch" ? " Hz" : "% IOD"));
+            notify({
+              id,
+              time: t,
+              track: f.id,
+              kind,
+              label,
+              delta,
+              context: !!word,
+            });
             st.cool = t;
           }
         }
@@ -458,7 +513,7 @@ export function Tracking({
       const found = cache.current[t];
       if (
         found &&
-        found.faces.every((p: any) => p.brows) &&
+        found.version === 2 &&
         found.body === body &&
         found.hands === hands
       ) {
@@ -485,6 +540,7 @@ export function Tracking({
       raf = v.requestVideoFrameCallback(loop);
     }
     function reset() {
+      notify(null);
       generation++;
       clear();
       st.locked = st.locked || candidates.length > 1;
@@ -515,6 +571,7 @@ export function Tracking({
     controls.current = {
       choose: (id: number) => {
         if (!st.tracks.some((p: any) => p.id === id)) return;
+        notify(null);
         st.id = id;
         st.locked = false;
         st.latest = null;
@@ -575,7 +632,7 @@ export function Tracking({
           )}
           {!live && session.ready && (
             <>
-              {!!focus && (
+              {!!focus && state.current.latest && (
                 <button onClick={() => capture("mouth", true)}>
                   {tr("+ 관찰 컷", "+ Cut")}
                 </button>

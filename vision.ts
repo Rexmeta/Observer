@@ -1,3 +1,4 @@
+import { recover } from "./detector";
 import {
   FilesetResolver,
   FaceLandmarker,
@@ -56,41 +57,53 @@ self.onmessage = async ({
       ...opts("face_landmarker"),
       numFaces: 5,
     });
-    const faces = face.detect(bitmap).faceLandmarks.map((points) => {
-      const xs = points.map((p) => p.x),
-        ys = points.map((p) => p.y);
-      return {
-        box: [
-          Math.min(...xs),
-          Math.min(...ys),
-          Math.max(...xs),
-          Math.max(...ys),
-        ],
-        lips: [
-          61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314,
-          17, 84, 181, 91, 146,
-        ].map((i) => xy(points[i])),
-        brows: [
-          [70, 63, 105, 66, 107],
-          [336, 296, 334, 293, 300],
-        ].map((row) => row.map((i) => xy(points[i]))),
-        pts: [468, 473, 61, 291, 13, 14, 1].map((i) => xy(points[i])),
-      };
-    });
+    const scan = (input: ImageBitmap | OffscreenCanvas) =>
+      face.detect(input).faceLandmarks.map((points) => {
+        const xs = points.map((p) => p.x),
+          ys = points.map((p) => p.y);
+        return {
+          box: [
+            Math.min(...xs),
+            Math.min(...ys),
+            Math.max(...xs),
+            Math.max(...ys),
+          ],
+          lips: [
+            61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314,
+            17, 84, 181, 91, 146,
+          ].map((i) => xy(points[i])),
+          brows: [
+            [70, 63, 105, 66, 107],
+            [336, 296, 334, 293, 300],
+          ].map((row) => row.map((i) => xy(points[i]))),
+          pts: [468, 473, 61, 291, 13, 14, 1].map((i) => xy(points[i])),
+        };
+      });
+    const faces: any[] = scan(bitmap);
+    let degraded = false;
+    try {
+      await recover(bitmap, faces, time, generation, scan);
+    } catch (e) {
+      degraded = true;
+      console.warn(String(e));
+    }
     let lines: any[] = [];
     if (body) {
       pose ??= await PoseLandmarker.createFromOptions(
-        files,
+        { ...files, wasmLoaderPath: files.wasmLoaderPath + "?pose" },
         opts("pose_landmarker_lite"),
       );
       for (const p of pose.detect(bitmap).landmarks)
         lines.push([15, 13, 11, 12, 14, 16].map((i) => xy(p[i])));
     }
     if (hands) {
-      hand ??= await HandLandmarker.createFromOptions(files, {
-        ...opts("hand_landmarker"),
-        numHands: 2,
-      });
+      hand ??= await HandLandmarker.createFromOptions(
+        { ...files, wasmLoaderPath: files.wasmLoaderPath + "?hands" },
+        {
+          ...opts("hand_landmarker"),
+          numHands: 2,
+        },
+      );
       for (const p of hand.detect(bitmap).landmarks)
         for (let i = 1; i <= 17; i += 4)
           lines.push([0, i, i + 1, i + 2, i + 3].map((j) => xy(p[j])));
@@ -106,6 +119,8 @@ self.onmessage = async ({
       {
         time,
         faces,
+        degraded,
+        version: 2,
         lines,
         generation,
         low,

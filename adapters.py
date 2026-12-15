@@ -20,6 +20,7 @@ from core import (
     analyze,
 )
 from wordmodel import Word
+from nonverbal import Batch, ingest, summary
 
 
 def auth(request: Request, credentials=Depends(HTTPBearer(auto_error=False))):
@@ -50,6 +51,27 @@ class Offer(BaseModel):
 def new(b: New, owner=Depends(auth)):
     key = json.dumps([b.sourceSystem, b.externalRunId]) if b.externalRunId else None
     return dict(sessionId=create(b.title, owner, key))
+
+
+@rest.post("/v1/sessions/{sid}/observations")
+def observations(sid: str, b: Batch, owner=Depends(auth)):
+    get(sid, owner)
+    return ingest(sid, b, external=True)
+
+
+@rest.get("/v1/sessions/{sid}/observations")
+def observations_preview(sid: str, owner=Depends(auth)):
+    d = get(sid, owner)
+    if d.get("approved") and d["reports"] and "nonverbal" in d["reports"][-1]:
+        snapshot = report(d)
+        return dict(
+            sessionId=sid,
+            approved=True,
+            version=snapshot["version"],
+            approvedAt=snapshot["approvedAt"],
+            nonverbal=snapshot["nonverbal"],
+        )
+    return dict(sessionId=sid, approved=False, nonverbal=summary(d))
 
 
 @rest.post("/v1/sessions/{sid}/media")

@@ -46,6 +46,98 @@
         ]
       }
     },
+    "/v1/sessions/{sid}/observations": {
+      "post": {
+        "summary": "Observations",
+        "operationId": "observations_v1_sessions__sid__observations_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Observations Preview",
+        "operationId": "observations_preview_v1_sessions__sid__observations_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/sessions/{sid}/media": {
       "post": {
         "summary": "Media",
@@ -403,6 +495,30 @@
   },
   "components": {
     "schemas": {
+      "Batch": {
+        "properties": {
+          "consent": {
+            "type": "boolean",
+            "const": true,
+            "title": "Consent"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Samples"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "consent",
+          "samples"
+        ],
+        "title": "Batch"
+      },
       "Body_media_v1_sessions__sid__media_post": {
         "properties": {
           "file": {
@@ -470,6 +586,93 @@
           "title"
         ],
         "title": "New"
+      },
+      "Observation": {
+        "properties": {
+          "time": {
+            "type": "integer",
+            "maximum": 86400000.0,
+            "minimum": 0.0,
+            "title": "Time"
+          },
+          "track": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Track"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "usable",
+              "noFace",
+              "multiple",
+              "small",
+              "side",
+              "motion",
+              "dark",
+              "box"
+            ],
+            "title": "Quality"
+          },
+          "tilt": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 180.0,
+                "minimum": -180.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tilt"
+          },
+          "mouth": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 200.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mouth"
+          },
+          "brow": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 200.0,
+                "minimum": -200.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brow"
+          },
+          "hand": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hand"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "time",
+          "track",
+          "quality"
+        ],
+        "title": "Observation"
       },
       "Offer": {
         "properties": {

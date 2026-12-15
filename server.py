@@ -1,3 +1,4 @@
+from nonverbal import summary, Batch, ingest
 from wordmodel import Word
 from core import (
     Path,
@@ -27,7 +28,10 @@ from fastapi import Body
 from fastapi import FastAPI, Request, UploadFile, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-import secrets
+import secrets, mimetypes
+
+mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/wasm", ".wasm")
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 secret = secrets.token_urlsafe()
@@ -97,6 +101,16 @@ def speech(
 @app.get("/ui/job/{j}")
 def job(j: str):
     return status(j)
+
+
+@app.post("/ui/{sid}/observations")
+def observations(sid: str, b: Batch):
+    return ingest(sid, b)
+
+
+@app.get("/ui/{sid}/observations")
+def observation_report(sid: str):
+    return summary(get(sid))
 
 
 @app.get("/ui/{sid}")
@@ -245,6 +259,7 @@ def update(sid: str, action: str, b: dict):
                     dict(
                         sessionId=sid,
                         title=d["title"],
+                        nonverbal=summary(d),
                         version=len(d["reports"]) + 1,
                         approvedAt=int(time.time()),
                         duration=d["duration"],

@@ -182,3 +182,69 @@ def test_dates():
         "resolved": {},
     }
     assert len(list(c.comparisons(d))) == 1
+
+
+def test_camera_supplement(monkeypatch):
+    monkeypatch.setenv("REST_KEYS", json.dumps(dict(host="abc", other="def")))
+    client = TestClient(rest, headers={"Authorization": "Bearer abc"})
+    key = dict(title="camera", sourceSystem="example", externalRunId="camera001")
+    s = client.post("/v1/sessions", json=key).json()["sessionId"]
+    url = "/v1/sessions/" + s + "/observations"
+    rows = [
+        dict(
+            time=i * 200,
+            track=1,
+            quality="usable",
+            tilt=12 if 4 <= i <= 6 else 0,
+            brow=25,
+            mouth=10,
+            hand=False,
+        )
+        for i in range(15)
+    ]
+    rows.append(dict(time=3000, track=1, quality="small"))
+    assert client.post(url, json=dict(consent=False, samples=rows)).status_code == 422
+    for _ in range(2):
+        assert (
+            client.post(url, json=dict(consent=True, samples=rows)).json()["count"]
+            == 16
+        )
+    with c.edit(s) as d:
+        c.word(
+            d,
+            dict(
+                id="w1",
+                speakerId="participant",
+                revision=1,
+                text="확인",
+                startMs=900,
+                endMs=1200,
+            ),
+        )
+    preview = client.get(url).json()["nonverbal"]
+    assert preview["excluded"] == {"small": 1}
+    event = preview["tracks"][0]["events"][0]
+    assert (
+        event["atMs"] == 1000
+        and event["delta"] == 12
+        and event["context"][0]["id"] == "w1"
+    )
+    assert not list((c.root / s).iterdir())
+    local = TestClient(app)
+    local.get("/")
+    local.post(
+        "/ui/" + s + "/approve",
+        json=dict(
+            review=dict(approver="reviewer", items=[]),
+            threshold=-40,
+            versions={"w1": 1},
+        ),
+    ).raise_for_status()
+    assert c.report(c.get(s))["nonverbal"] == preview
+    assert client.get(url, headers={"Authorization": "Bearer def"}).status_code == 404
+    assert (
+        client.post(
+            url, json=dict(consent=True, samples=[dict(rows[0], video="raw")])
+        ).status_code
+        == 422
+    )

@@ -1,3 +1,4 @@
+import { meaning } from "./meaning";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -258,8 +259,8 @@ function App() {
                           onChange={(e) => record(e.target.checked)}
                         />
                         {t(
-                          "녹화 저장 (끄면 영상과 음성은 저장되지 않음)",
-                          "Save recording (otherwise media is discarded)",
+                          "녹화 저장 (끄면 전사와 관찰 수치만 남고 영상·음성은 폐기)",
+                          "Save recording (otherwise only transcript and observations remain)",
                         )}
                       </label>
                     )}
@@ -298,6 +299,43 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
     [mobile, toggle] = useState(false),
     flags = useRef(new Set<string>()),
     stopper = useRef<() => void>(() => {});
+  const [notice, notify] = useState<any>(null);
+  const observationBuffer = useRef(new Map<number, any>());
+  const chainRef = useRef(Promise.resolve());
+  function flushObservations() {
+    const samples = Array.from(observationBuffer.current.values());
+    observationBuffer.current.clear();
+    chainRef.current = chainRef.current
+      .catch(() => {})
+      .then(async () => {
+        for (let i = 0; i < samples.length; i += 500) {
+          try {
+            await api(d.id + "/observations", {
+              consent: true,
+              samples: samples.slice(i, i + 500),
+            });
+          } catch (e) {
+            for (const row of samples.slice(i)) {
+              const key = Math.floor(row.time / 200);
+              if (!observationBuffer.current.has(key))
+                observationBuffer.current.set(key, row);
+            }
+            throw e;
+          }
+        }
+      });
+    return chainRef.current;
+  }
+  useEffect(() => {
+    const id = setInterval(
+      () => flushObservations().catch(() => flag("observations pending")),
+      2000,
+    );
+    return () => {
+      clearInterval(id);
+      flushObservations();
+    };
+  }, []);
   const flag = (x: string) => flags.current.add(x);
   const refresh = async () => {
     const v = await api(d.id);
@@ -404,6 +442,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
           : Promise.resolve();
         release();
         await done;
+        await flushObservations();
         await chain;
         v.srcObject = null;
         v.muted = false;
@@ -579,7 +618,14 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
           <TextQuote />
           {t("전사", "Text")}
         </button>
-        <button className="primary" onClick={() => T("review")}>
+        <button
+          className="primary"
+          onClick={async () => {
+            if (!live) video.current?.pause();
+            await flushObservations();
+            T("review");
+          }}
+        >
           <NotebookPen />
           {t("검토", "Review")}
         </button>
@@ -643,34 +689,56 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         <button className="mobile" onClick={() => toggle(!mobile)}>
           {t("상세 분석", "Details")} {mobile ? "−" : "+"}
         </button>
-        <button
-          className="quote"
-          onClick={() => (current ? seek(current.startMs) : T("text"))}
-        >
-          <label>
-            {current
-              ? words[0] === current
-                ? t("첫 발화", "First utterance")
-                : current.text.endsWith("?")
-                  ? t("확인 질문", "Question")
-                  : t("답변 중", "Response")
-              : t("현재 구간", "Current segment")}
-            <small>{clock(current?.startMs ?? at)}</small>
-          </label>
-          <strong>
-            {current
-              ? "“" + current.text + "”"
-              : t("현재 자막이 없습니다", "No active caption")}
-          </strong>
-          <small>
-            {current
-              ? current.speakerId || t("화자 미확인", "Unknown speaker")
-              : t("전체 전사 열기 ↗", "Open transcript ↗")}
-          </small>
-        </button>
+        {visible && notice && at >= notice.time && at - notice.time < 2400 ? (
+          <button
+            className="quote cue"
+            onClick={() => {
+              if (!live && notice.id) {
+                video.current?.pause();
+                view(notice.id);
+              } else notify(null);
+            }}
+          >
+            <label>
+              OBSERVATION · P{notice.track}
+              <small>{clock(notice.time)}</small>
+            </label>
+            <b>{notice.label}</b>
+            <label>POSSIBLE MEANING</label>
+            <small>{meaning(notice.kind, notice.delta, notice.context)}</small>
+          </button>
+        ) : (
+          <button
+            className="quote"
+            onClick={() => (current ? seek(current.startMs) : T("text"))}
+          >
+            <label>
+              {current
+                ? words[0] === current
+                  ? t("첫 발화", "First utterance")
+                  : current.text.endsWith("?")
+                    ? t("확인 질문", "Question")
+                    : t("답변 중", "Response")
+                : t("현재 구간", "Current segment")}
+              <small>{clock(current?.startMs ?? at)}</small>
+            </label>
+            <strong>
+              {current
+                ? "“" + current.text + "”"
+                : t("현재 자막이 없습니다", "No active caption")}
+            </strong>
+            <small>
+              {current
+                ? current.speakerId || t("화자 미확인", "Unknown speaker")
+                : t("전체 전사 열기 ↗", "Open transcript ↗")}
+            </small>
+          </button>
+        )}
         <Voice {...{ rows, index, words, at }} />
         <Tracking
           {...{ video, at, mirror, body, hands, live, visible }}
+          notify={notify}
+          observationBuffer={observationBuffer}
           session={d}
           rows={rows}
           {...{ cuts, save, open, view }}
@@ -798,6 +866,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
           <Review
             {...{ tab, d, setD, at, seek, review, setReview, threshold, rows }}
             analyzing={!!analyzing}
+            flushObservations={flushObservations}
             flags={[...flags.current]}
             close={() => T("")}
           />
