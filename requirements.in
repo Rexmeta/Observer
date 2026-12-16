@@ -9,3 +9,6 @@ aiortc
 httpx
 pytest
 playwright
+
+yt-dlp
+yt-dlp-ejs

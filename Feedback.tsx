@@ -51,6 +51,38 @@ export function Feedback({ data, seek }: any) {
                   )
                   .join(" · ")}
           </p>
+          {p.ranges && (
+            <div className="movementRanges">
+              <p>
+                {t(
+                  "관찰 범위와 중앙값 대비 변화 표본",
+                  "Observed range and changes from median",
+                )}
+              </p>
+              {Object.entries(p.ranges).map(([kind, r]: [string, any]) => {
+                const unit = kind === "tilt" ? "°" : "% IOD";
+                return (
+                  <div key={kind}>
+                    <b>{labels[kind]}</b>
+                    <span>
+                      {r.low} – {r.high}
+                      {unit}
+                    </span>
+                    <span>
+                      Δ ≥ {r.threshold}
+                      {unit}　{r.changed}/{p.count}
+                    </span>
+                  </div>
+                );
+              })}
+              <p>
+                {t(
+                  "변화 표본 수는 기준 이상 차이가 난 측정 횟수입니다. 하나의 동작이 여러 번 측정될 수 있습니다.",
+                  "Counts are samples at least the indicated distance from the median. One movement can span several samples.",
+                )}
+              </p>
+            </div>
+          )}
           {p.events.map((e: any) => (
             <div key={e.kind}>
               {seek ? (

@@ -1,3 +1,5 @@
+import { ResultReport } from "./ResultReport";
+import { Link2 } from "lucide-react";
 import { meaning } from "./meaning";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
@@ -34,6 +36,7 @@ function App() {
   const [data, put] = useState<any>({ list: [] }),
     [d, setD] = useState<any>(),
     [modal, open] = useState<any>(),
+    [link, setLink] = useState(""),
     [rec, record] = useState(false),
     [error, warn] = useState(""),
     [live, stream] = useState<MediaStream>(),
@@ -58,6 +61,41 @@ function App() {
   async function enter(x: any) {
     open(null);
     wait(true);
+    warn("");
+    if (x.url) {
+      try {
+        const sid = await api("import", {
+          url: x.url,
+          authorized: true,
+          lang: en ? "en" : "ko",
+        });
+        setLink("");
+        setD(await api(sid));
+      } catch (err) {
+        const msg = String(err);
+        warn(
+          msg.includes("youtube_unavailable")
+            ? t(
+                "YouTube 접근이 제한되었거나 지원되는 영상이 없습니다. 권한이 있는 영상 파일을 열어 주세요.",
+                "YouTube unavailable. Open an authorized video file.",
+              )
+            : msg.includes("link_size")
+              ? t("링크 영상은 1GB까지 지원합니다.", "Link limit is 1 GB.")
+              : /invalid_link|youtube_link|private_address/.test(msg)
+                ? t(
+                    "공개 HTTP(S) 영상 주소 또는 YouTube 영상 한 개의 링크를 입력하세요.",
+                    "Enter a public HTTP(S) video or a single YouTube URL.",
+                  )
+                : t(
+                    "영상을 가져올 수 없습니다. 직접 재생되는 MP4·MOV·WebM 주소나 영상 파일을 사용하세요.",
+                    "Could not import. Use a direct MP4, MOV or WebM link or open a file.",
+                  ),
+        );
+      } finally {
+        wait(false);
+      }
+      return;
+    }
     let media;
     if (x === "live")
       media = await navigator.mediaDevices.getUserMedia({
@@ -101,7 +139,11 @@ function App() {
         </button>
       )}
       {busy && (
-        <div className="toast busy">{t("입력 준비 중…", "Preparing…")}</div>
+        <div className="toast busy">
+          {link
+            ? t("영상 가져오는 중…", "Importing video…")
+            : t("입력 준비 중…", "Preparing…")}
+        </div>
       )}
       {d ? (
         <Studio
@@ -115,10 +157,11 @@ function App() {
       ) : (
         <div
           className="home"
+          inert={busy}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            if (e.dataTransfer.files[0]) open(e.dataTransfer.files[0]);
+            if (!busy && e.dataTransfer.files[0]) open(e.dataTransfer.files[0]);
           }}
         >
           <header>
@@ -156,6 +199,34 @@ function App() {
                 <ChevronRight />
               </button>
             </div>
+            <form
+              className="linkImport"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!busy)
+                  open({
+                    url: link.trim(),
+                    name: t("영상 링크 분석", "Analyze video link"),
+                  });
+              }}
+            >
+              <Link2 />
+              <input
+                type="url"
+                required
+                maxLength={8192}
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                placeholder={t(
+                  "YouTube 또는 영상 링크 붙여넣기",
+                  "Paste a YouTube or video link",
+                )}
+                aria-label={t("영상 링크", "Video link")}
+              />
+              <button className="primary" disabled={busy || !link.trim()}>
+                {t("링크 분석", "Analyze link")}
+              </button>
+            </form>
             <input
               type="file"
               hidden
@@ -251,6 +322,14 @@ function App() {
                         "Local face, audio and transcript analysis for interview review. Local reviewers can access records until deletion. No external AI.",
                       )}
                     </p>
+                    {modal.url && (
+                      <p>
+                        {t(
+                          "링크 제공처에 접속해 영상 한 편을 다운로드합니다. 저장과 분석이 허용된 공개 영상만 사용하세요. 최대 1GB.",
+                          "Downloads one public video from the provider. Only use videos you may store and analyze. Maximum 1 GB.",
+                        )}
+                      </p>
+                    )}
                     {modal === "live" && (
                       <label>
                         <input
@@ -614,6 +693,23 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
                 : t("검토 대기", "Pending")}
           </b>
         </div>
+        {!live &&
+          (d.ready ||
+            d.liveEnded ||
+            d.lastResult ||
+            Object.keys(d.observations || {}).length > 0) && (
+            <button
+              className="resultButton"
+              disabled={!!analyzing || (!!d.job && job?.status !== "done")}
+              onClick={async () => {
+                video.current?.pause();
+                await flushObservations();
+                T("result");
+              }}
+            >
+              {t("결과 리포트", "Report")}
+            </button>
+          )}
         <button onClick={() => T("text")}>
           <TextQuote />
           {t("전사", "Text")}
@@ -767,7 +863,19 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         setCaption={C}
         settings={() => T("settings")}
       />
-      {tab === "settings" ? (
+      {tab === "result" ? (
+        <ResultReport
+          d={d}
+          close={() => T("")}
+          save={(lastResult: any) =>
+            setD((old: any) => ({ ...old, lastResult }))
+          }
+          seek={(ms: number) => {
+            T("");
+            seek(ms);
+          }}
+        />
+      ) : tab === "settings" ? (
         <div className="shade">
           <article className="drawer">
             <div className="row">

@@ -339,3 +339,156 @@ def test_mention_provenance():
     ]
     assert result["mentions"][0]["revision"] == 2
     assert not result["comparisons"]
+
+
+def test_public_links(monkeypatch, tmp_path):
+    import links
+    from fastapi import HTTPException
+
+    key = "aqz-KE-bpKQ"
+    for url in [
+        "https://youtu.be/" + key + "?t=1",
+        "https://www.youtube.com/watch?v=" + key + "&list=ignored",
+        "https://m.youtube.com/shorts/" + key,
+        "https://www.youtube-nocookie.com/embed/" + key,
+    ]:
+        assert links.youtube(url) == key
+    assert links.youtube("https://example.org/video.mp4?token=abc") is None
+    for url in [
+        "file:///etc/hosts",
+        "https://youtube.com/playlist?list=1",
+        "https://user:pass@example.com/x",
+        "https://example.org:1234/x",
+        "http://127.0.0.1/x",
+        "http://[::1]/x",
+        "https://169.254.169.254/",
+    ]:
+        with pytest.raises(HTTPException):
+            links.import_video(links.Link(url=url, authorized=True))
+    with pytest.raises(HTTPException) as exc:
+        links.copy_video(
+            {"content-type": "text/html"}, [], tmp_path / "tmp", time.monotonic() + 60
+        )
+    assert exc.value.detail == "direct_video"
+    monkeypatch.setattr(links, "LIMIT", 3)
+    with pytest.raises(HTTPException) as exc:
+        links.copy_video({}, [b"123", b"4"], tmp_path / "tmp", time.monotonic() + 60)
+    assert exc.value.status_code == 413
+    monkeypatch.setenv("https_proxy", "http://example.org")
+    monkeypatch.setattr(links, "proxy_bypass", lambda host: False)
+    monkeypatch.setattr(
+        links.socket,
+        "getaddrinfo",
+        lambda host, *a, **k: [
+            (0, 0, 0, "", ("127.0.0.1" if host == "internal" else "8.8.8.8", 443))
+        ],
+    )
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(
+        links.httpx,
+        "stream",
+        lambda *a, **k: nullcontext(
+            links.httpx.Response(302, headers={"Location": "https://internal/v.mp4"})
+        ),
+    )
+    with pytest.raises(HTTPException) as exc:
+        links.direct("https://example.com/video", tmp_path / "tmp")
+    assert exc.value.detail == "private_address"
+
+
+def test_youtube_import_and_result(monkeypatch, tmp_path):
+    import links
+    from pathlib import Path
+
+    client = TestClient(app)
+    req = {"url": "https://youtu.be/aqz-KE-bpKQ?token=private", "authorized": True}
+    assert client.post("/ui/import", json=req).status_code == 403
+    client.get("/")
+    assert (
+        client.post("/ui/import", json=dict(req, authorized=False)).status_code == 422
+    )
+    fixture = tmp_path / "source.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=size=160x120:rate=10:duration=3",
+            "-c:v",
+            "libx264",
+            str(fixture),
+        ],
+        check=True,
+    )
+    # Simulate only the remote download, keep the local video pipeline real.
+    original = subprocess.Popen
+
+    class Downloader:
+        def __init__(self, args, cwd, **kwargs):
+            assert args[-1] == "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+            assert "--no-playlist" in args
+            (Path(cwd) / "video.mp4").write_bytes(fixture.read_bytes())
+            self.returncode = 0
+
+        def poll(self):
+            return 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda args, *a, **k: (
+            Downloader(args, *a, **k) if "yt_dlp" in args else original(args, *a, **k)
+        ),
+    )
+    resp = client.post("/ui/import", json=req)
+    assert resp.is_success, resp.text
+    sid = resp.json()
+    try:
+        for _ in range(100):
+            if sid not in c.running:
+                break
+            time.sleep(0.1)
+        d = c.get(sid)
+        assert d["ready"] and "private" not in json.dumps(d)
+        url = "/ui/" + sid + "/result"
+        assert client.post(url, json={"mode": "saved"}).status_code == 409
+        samples = [
+            dict(
+                time=i * 200,
+                track=1,
+                quality="usable",
+                tilt=9 if i < 4 else 0,
+                mouth=10,
+                brow=20,
+            )
+            for i in range(15)
+        ]
+        assert (
+            client.post(url, json={"mode": "full", "samples": samples[:-1]}).status_code
+            == 422
+        )
+        result = client.post(url, json={"mode": "full", "samples": samples}).json()
+        assert result["nonverbal"]["tracks"][0]["ranges"]["tilt"]["changed"] == 4
+        assert result["expected"] == 15 and c.get(sid)["lastResult"] == result
+        assert not c.get(sid)["reports"]
+        assert client.post(
+            "/ui/" + sid + "/observations",
+            json={"consent": True, "samples": samples[:3]},
+        ).is_success
+        partial = client.post(url, json={"mode": "saved"}).json()
+        assert partial["intervals"][-1] == dict(
+            startMs=600, endMs=3000, quality="missing"
+        )
+        assert partial["nonverbal"]["sampleCount"] == 3
+    finally:
+        c.remove(sid)

@@ -1,3 +1,5 @@
+from result_report import ReportRequest, generate
+from links import Link, import_video
 from nonverbal import summary, Batch, ingest
 from wordmodel import Word
 from core import (
@@ -78,6 +80,11 @@ def sessions():
     )
 
 
+@app.post("/ui/import")
+def import_link(b: Link):
+    return import_video(b)
+
+
 @app.post("/ui/new")
 def new(b: dict):
     sid = create(b["title"])
@@ -101,6 +108,11 @@ def speech(
 @app.get("/ui/job/{j}")
 def job(j: str):
     return status(j)
+
+
+@app.post("/ui/{sid}/result")
+def result(sid: str, b: ReportRequest):
+    return generate(sid, b)
 
 
 @app.post("/ui/{sid}/observations")
