@@ -965,3 +965,50 @@ a {
 .cue label:nth-of-type(2) {
   color: var(--mint);
 }
+.cutEvidence,
+.mention,
+.research {
+  margin: 1em 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.cutEvidence {
+  font-size: 0.97em;
+  color: var(--dim);
+}
+.cutEvidence > b,
+.mention strong,
+.research b {
+  color: var(--mint);
+}
+.cutEvidence p {
+  margin: 0.45em 0;
+}
+.cutEvidence summary {
+  cursor: pointer;
+  color: var(--lime);
+}
+.mention,
+.research {
+  border-top: 1px solid var(--line);
+  padding-top: 0.7em;
+}
+.research {
+  font-size: 0.9em;
+}
+.research a {
+  color: inherit;
+  text-decoration: underline;
+}
+@media print {
+  .nv section.evidence {
+    break-inside: auto;
+  }
+  .mention {
+    break-inside: avoid;
+  }
+  .mention strong,
+  .research b {
+    color: #124b4c;
+  }
+}

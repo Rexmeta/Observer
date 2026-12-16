@@ -17,7 +17,7 @@ await session.observations({ consent: true, samples });
 await session.utterance({
   id: "a",
   speakerId: "participant",
-  text: "다시 확인하겠습니다.",
+  text: "회의록을 확인하겠습니다.",
   startMs: 2000,
   endMs: 2800,
 });
@@ -36,6 +36,10 @@ const response = await fetch(ui + "ui/" + session.sessionId + "/approve", {
 });
 assert.ok(response.ok, await response.text());
 const result = await session.supplement(original);
+assert.deepEqual(
+  result.observerSupplement.nonverbal.evidence.mentions[0].tags,
+  ["verification"],
+);
 assert.equal(result.detailedFeedback, "original");
 assert.equal(
   result.observerSupplement.nonverbal.tracks[0].events[0].context[0].id,

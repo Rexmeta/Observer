@@ -248,3 +248,94 @@ def test_camera_supplement(monkeypatch):
         ).status_code
         == 422
     )
+
+
+def test_speech_associations_and_abstention():
+    from nonverbal import summary
+
+    words = [
+        dict(
+            id=str(i),
+            revision=1,
+            speakerId="guest",
+            startMs=i * 1200,
+            endMs=i * 1200 + 1100,
+            text="저는 조금 긴장됩니다." if i < 5 else "제가 하겠습니다.",
+        )
+        for i in range(10)
+    ]
+    rows = [
+        dict(
+            time=i * 1200 + j * 200,
+            track=1,
+            quality="usable",
+            tilt=9 if i < 4 else 0,
+            brow=20,
+            mouth=6,
+        )
+        for i in range(10)
+        for j in range(5)
+    ]
+
+    def analyze():
+        return summary(dict(words=words, observations=dict(enumerate(rows))))[
+            "evidence"
+        ]
+
+    e = analyze()
+    assert len(e["mentions"]) == 5
+    assert e["comparisons"] == [
+        dict(
+            track=1,
+            speakerId="guest",
+            tag="emotion",
+            metric="tilt",
+            withCue=[4, 5],
+            withoutCue=[0, 5],
+            phi=0.816,
+            leaveOneOut=[0.791, 1.0],
+        )
+    ]
+    for key, value in [
+        ("speakerId", None),
+        ("speakerId", "host"),
+        ("withdrawn", True),
+        ("endMs", 1300),
+    ]:
+        old = words[0].copy()
+        words[0][key] = value
+        assert not analyze()["comparisons"]
+        words[0] = old
+    for key, value in [("quality", "side"), ("track", 2)]:
+        old = rows[1].copy()
+        rows[1][key] = value
+        assert not analyze()["comparisons"]
+        rows[1] = old
+    for row in rows:
+        row["tilt"] = 0
+    assert not analyze()["comparisons"]
+
+
+def test_mention_provenance():
+    from evidence import evidence
+
+    words = [
+        dict(id=str(i), revision=2, startMs=i * 2000, endMs=i * 2000 + 1200, text=text)
+        for i, text in enumerate(
+            [
+                "회의록을 확인하겠습니다.",
+                "제가 잠깐 놓쳤어요.",
+                "Could you repeat that?",
+                "저는 긴장됩니다.",
+            ]
+        )
+    ]
+    words[-1]["withdrawn"] = True
+    result = evidence(words, [], [])
+    assert [x["tags"] for x in result["mentions"]] == [
+        ["verification"],
+        ["attention"],
+        ["clarify"],
+    ]
+    assert result["mentions"][0]["revision"] == 2
+    assert not result["comparisons"]

@@ -68,3 +68,5 @@ Windows용 자동화 검사는 `.github/workflows/windows.yml`에 있다. Window
 재생 중 변화가 감지되면 [오른쪽 카드](captures/cue.png)에 OBSERVATION과 POSSIBLE MEANING이 2.4초간 표시된다. 파일에서는 카드를 클릭해 [해당 관찰 컷](captures/observation.png)을 다시 볼 수 있다. 측면·작은 얼굴은 추가 검출 후 확대 분석하고 세부 측정이 어려우면 위치만 표시한다.
 
 검토 탭에서 유효 표본과 제외 사유, 인물별 변화와 인접 발화를 확인한다. 승인본의 JSON과 인쇄 보고서에 비언어 관찰이 포함된다. [연구 근거와 해석 범위](docs/nonverbal.md) · [RoleplayX 카메라 모듈과 승인 자료 연결](examples/roleplayx/README.md)
+
+**발화와 행동의 연관성**은 감정·집중 표현, 자료 언급, 재확인 요청을 찾고 같은 세션의 행동 변화와 함께 비교한다. 검토 탭과 승인 보고서에서 비교 건수와 φ 계수, 발화 한 건씩 제외한 범위를 확인한다. [화면 예시](captures/evidence.png) · [연구 및 해석 방법](docs/nonverbal.md)

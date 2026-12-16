@@ -1,8 +1,14 @@
+import { Evidence } from "./Evidence";
 import { meaning } from "./meaning";
 import React from "react";
 import { clock, tr as t } from "./shared";
 export function Feedback({ data, seek }: any) {
-  if (!data?.sampleCount) return null;
+  if (!data?.sampleCount)
+    return data?.evidence?.mentions.length ? (
+      <div className="nv">
+        <Evidence data={data.evidence} seek={seek} />
+      </div>
+    ) : null;
   const labels: Record<string, string> = {
     tilt: t("눈 연결선 각도", "Eye line"),
     mouth: t("입술 간격", "Lip opening"),
@@ -89,6 +95,7 @@ export function Feedback({ data, seek }: any) {
           "IOD means interocular distance. Verify speaker attribution. No scoring effect.",
         )}
       </p>
+      <Evidence data={data.evidence} seek={seek} />
       {data.sources.map((s: string) => (
         <div key={s}>
           <a href={"https://doi.org/" + s} target="_blank" rel="noreferrer">

@@ -1,3 +1,4 @@
+import { CutEvidence } from "./Evidence";
 import { meaning } from "./meaning";
 import React, { useRef, useState, useEffect } from "react";
 import { tr as t, clock } from "./shared";
@@ -351,6 +352,7 @@ export function CutView({
               )}
             </p>
           </div>
+          <CutEvidence sid={session.id} time={cut.time} />
           <div className="metric" style={{ color }}>
             {value == null ? "—" : value.toFixed(1) + unit}
           </div>

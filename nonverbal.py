@@ -4,6 +4,7 @@ from typing import Literal
 from statistics import median
 from pydantic import BaseModel, Field, model_validator
 from core import edit
+from evidence import evidence
 
 
 class Observation(BaseModel, extra="forbid"):
@@ -138,4 +139,5 @@ def summary(d):
                 and w["startMs"] <= event["atMs"] + 500
                 and w["endMs"] >= event["atMs"] - 500
             ][:3]
+    result["evidence"] = evidence(d["words"],rows,result["tracks"])
     return result
