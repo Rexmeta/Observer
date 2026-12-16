@@ -546,3 +546,13 @@ def test_monitor_recomputes_transcript_and_retains_samples():
     payload["signals"][0]["kind"] = "lie"
     assert client.post(path + "/observations", json=payload).status_code == 422
     c.remove(sid)
+
+
+def test_missing_local_speech_runtime(monkeypatch):
+    import server
+
+    monkeypatch.setattr(server, "find_spec", lambda name: None)
+    assert server.sessions()["stt"] is False
+    with pytest.raises(server.HTTPException) as exc:
+        server.speech(0, "ko", b"\x00\x00")
+    assert exc.value.status_code == 503

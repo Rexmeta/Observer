@@ -1,9 +1,16 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { Activity, ChevronDown, ChevronUp, List, Download } from "lucide-react";
+import {
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  List,
+  Download,
+  ArrowLeftRight,
+} from "lucide-react";
 import { clock, tr as t, download } from "./shared";
 import type { Monitor } from "./signals";
 
-const names: Record<string, string> = {
+export const names: Record<string, string> = {
   brow: t("눈썹 높이", "Brow height"),
   brief: t("짧은 눈썹 변화", "Brief brow motion"),
   mouth: t("입술 간격", "Lip opening"),
@@ -94,6 +101,8 @@ function change(x: any) {
   );
 }
 export function Dashboard({
+  focus,
+  clearFocus,
   monitor,
   d,
   rows,
@@ -105,6 +114,8 @@ export function Dashboard({
   audioEnd,
   seek,
 }: {
+  focus: any;
+  clearFocus: () => void;
   monitor: Monitor;
   d: any;
   rows: any[];
@@ -114,14 +125,21 @@ export function Dashboard({
   visible: boolean;
   body: boolean;
   audioEnd: number;
-  seek: (time: number) => void;
+  seek: (time: number, play?: boolean) => void;
 }) {
   const [small, fold] = useState(
     () =>
       localStorage.hud === "compact" ||
       (!localStorage.hud && window.innerWidth < 700),
   );
+  const [dockLeft, dock] = useState(() => localStorage.hudSide === "left");
   const [history, expand] = useState(false);
+  useEffect(() => {
+    if (focus) {
+      fold(false);
+      expand(true);
+    }
+  }, [focus]);
   const [, refresh] = useState(0);
   const end = live
     ? rows.length
@@ -188,16 +206,16 @@ export function Dashboard({
   const item = (x: any) => {
     const right = words.get(x.right),
       left = words.get(x.left);
-    const jump = (ms: number) => {
+    const jump = (ms: number, play = false) => {
       if (d.ready && !live) {
-        seek(ms);
-        expand(false);
+        seek(ms, play);
+        if (!history) expand(false);
       }
     };
     return (
       <div
         className="hudEvent"
-        key={[x.track, x.kind, x.time, x.right].join("-")}
+        key={[x.track, x.kind, x.time, x.left, x.right].join("-")}
       >
         <button disabled={!!live || !d.ready} onClick={() => jump(x.time)}>
           <time>{clock(x.time)}</time>
@@ -208,15 +226,36 @@ export function Dashboard({
         </button>
         {right ? (
           <div className="hudQuote">
-            {left && (
-              <button
-                disabled={!!live || !d.ready}
-                onClick={() => jump(left.startMs)}
+            {[left, right].filter(Boolean).map((w, i) => (
+              <div
+                key={w.id}
+                className="quoteRow"
+                data-active={at >= w.startMs && at < w.endMs}
               >
-                {clock(left.startMs)} “{left.text}”
-              </button>
-            )}
-            {right.speakerId || t("화자 미확인", "Unassigned")} “{right.text}”
+                <button
+                  disabled={!!live || !d.ready}
+                  onClick={() => jump(w.startMs)}
+                >
+                  <time>
+                    {left ? (i ? "B · " : "A · ") : ""}
+                    {clock(w.startMs)}
+                  </time>
+                  {w.speakerId || t("화자 미확인", "Unassigned")} “{w.text}”
+                </button>
+                {history && !live && d.ready && (
+                  <button
+                    className="contextPlay"
+                    aria-label={
+                      t("맥락 재생", "Play context") + " " + clock(w.startMs)
+                    }
+                    title={t("5초 전부터 재생", "Play from 5 seconds earlier")}
+                    onClick={() => jump(Math.max(0, w.startMs - 5000), true)}
+                  >
+                    ▶ −5s
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         ) : (
           <strong>{change(x)}</strong>
@@ -230,7 +269,10 @@ export function Dashboard({
   return (
     <section
       className={
-        "hud" + (small ? " compact" : "") + (history ? " history" : "")
+        "hud" +
+        (dockLeft ? " dockLeft" : "") +
+        (small ? " compact" : "") +
+        (history ? " history" : "")
       }
       aria-label={t("실시간 관찰", "Live observations")}
     >
@@ -239,6 +281,7 @@ export function Dashboard({
           aria-expanded={!small}
           onClick={() => {
             localStorage.hud = small ? "open" : "compact";
+            clearFocus();
             fold(!small);
             expand(false);
           }}
@@ -246,11 +289,24 @@ export function Dashboard({
           <Activity /> {t("실시간 관찰", "Monitor")}{" "}
           {small ? <ChevronDown /> : <ChevronUp />}
         </button>
+        <button
+          aria-label={t("관찰창 위치 전환", "Switch monitor side")}
+          title={t("관찰창 위치 전환", "Switch monitor side")}
+          onClick={() => {
+            localStorage.hudSide = dockLeft ? "right" : "left";
+            dock(!dockLeft);
+          }}
+        >
+          <ArrowLeftRight />
+        </button>
         {!small && (
           <button
             aria-pressed={history}
             aria-label={t("관찰 기록", "Observation log")}
-            onClick={() => expand(!history)}
+            onClick={() => {
+              clearFocus();
+              expand(!history);
+            }}
           >
             <List /> {log.length}
           </button>
@@ -259,32 +315,45 @@ export function Dashboard({
       {!small &&
         (history ? (
           <div className="hudHistory">
-            <button
-              className="hudExport"
-              disabled={!log.length}
-              onClick={() =>
-                download(
-                  {
-                    session: d.id,
-                    events: log.map((x) => ({
-                      ...x,
-                      earlier: words.get(x.left)?.text,
-                      quote: words.get(x.right)?.text,
-                    })),
-                  },
-                  "observations-" + d.id,
-                )
-              }
-            >
-              <Download /> JSON
-            </button>
-            <p>
-              {t(
-                "관찰 기록 · 자동 해석은 확인이 필요합니다.",
-                "Observation log · check interpretations.",
-              )}
-            </p>
-            {log.map(item)}
+            {!focus && (
+              <button
+                className="hudExport"
+                disabled={!log.length}
+                onClick={() =>
+                  download(
+                    {
+                      session: d.id,
+                      events: log.map((x) => ({
+                        ...x,
+                        earlier: words.get(x.left)?.text,
+                        quote: words.get(x.right)?.text,
+                      })),
+                    },
+                    "observations-" + d.id,
+                  )
+                }
+              >
+                <Download /> JSON
+              </button>
+            )}
+            {!focus && (
+              <p>
+                {t(
+                  "관찰 기록 · 자동 해석은 확인이 필요합니다.",
+                  "Observation log · check interpretations.",
+                )}
+              </p>
+            )}
+            {focus ? (
+              <>
+                <button className="allEvents" onClick={clearFocus}>
+                  {t("전체 기록 보기", "Show all events")} · {log.length}
+                </button>
+                {item(focus)}
+              </>
+            ) : (
+              log.map(item)
+            )}
           </div>
         ) : (
           <>

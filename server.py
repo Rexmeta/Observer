@@ -1,3 +1,4 @@
+from importlib.util import find_spec
 from result_report import ReportRequest, generate
 from links import Link, import_video
 from nonverbal import summary, LocalBatch, ingest
@@ -71,12 +72,19 @@ def package():
     return FileResponse(archive, filename="Observer.zip")
 
 
+def speech_available():
+    return find_spec("faster_whisper") is not None and all(
+        (Path("models") / name).is_file()
+        for name in ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt")
+    )
+
+
 @app.get("/ui/list")
 def sessions():
     return dict(
         list=listing(),
         package=Path("Observer.zip").is_file(),
-        stt=Path("models/model.bin").exists(),
+        stt=speech_available(),
         name=os.getenv("PRODUCT", "Observer"),
     )
 
@@ -103,6 +111,8 @@ def audio(raw: bytes = Body(media_type="application/octet-stream")):
 def speech(
     offset: int, lang: str, raw: bytes = Body(media_type="application/octet-stream")
 ):
+    if not speech_available():
+        raise HTTPException(503, "Local speech recognition is unavailable")
     return stt(raw, offset, lang)
 
 

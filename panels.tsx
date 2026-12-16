@@ -125,6 +125,9 @@ export function Voice({ rows, index, words, at }: any) {
   );
 }
 export function Timeline({
+  lane,
+  onLane,
+  selected,
   at,
   length,
   video,
@@ -157,6 +160,7 @@ export function Timeline({
     [rows, threshold],
   );
   const visible = marks.filter((m: any) => x(m.atMs) >= 0 && x(m.atMs) <= 1);
+  const drawn = useRef<{ p: number; m: any }[]>([]);
   useEffect(() => {
     if (loop.length === 2 && at >= loop[1]) seek(loop[0]);
     const el = canvas.current!;
@@ -212,12 +216,21 @@ export function Timeline({
           h - 2,
         );
       }
+      drawn.current = [];
       let last = -50;
       for (const m of visible) {
         const p = Math.min(w - 14, Math.max(14, x(m.atMs) * w));
         if (p - last < 31) continue;
         last = p;
-        c.fillStyle = "#ceff78";
+        drawn.current.push({ p, m });
+        c.fillStyle =
+          m.event && m.event === selected
+            ? "#ffffff"
+            : lane === "dialogue"
+              ? "#f4b493"
+              : lane === "audio"
+                ? "#74dad3"
+                : "#ceff78";
         c.fillRect(p - 13, 0, 26, 16);
         c.fillRect(p, 19, 1, h - 39);
         c.beginPath();
@@ -245,11 +258,11 @@ export function Timeline({
         w = e.currentTarget.clientWidth;
       const m =
         e.nativeEvent.offsetY < 21 &&
-        visible.find(
-          (m: any) =>
-            Math.abs(Math.min(w - 14, Math.max(14, x(m.atMs) * w)) - p) < 14,
-        );
-      if (m?.show) return m.show();
+        drawn.current.find((hit) => Math.abs(hit.p - p) < 14)?.m;
+      if (m?.show) {
+        L([]);
+        return m.show();
+      }
       seek(m ? m.atMs : start + (span * p) / w);
     }
   };
@@ -264,6 +277,22 @@ export function Timeline({
           <i />
           {t("정숙", "Quiet")} &lt; {threshold} dBFS
         </label>
+        {canPlay && !live && (
+          <select
+            className="lane"
+            aria-label={t("파형 마커", "Waveform markers")}
+            value={lane}
+            onChange={(e) => {
+              L([]);
+              onLane(e.target.value);
+            }}
+          >
+            <option value="default">{t("전체 구간", "Segments")}</option>
+            <option value="dialogue">{t("발언 검토", "Transcript")}</option>
+            <option value="audio">{t("음성 변화", "Voice")}</option>
+            <option value="motion">{t("동작 변화", "Motion")}</option>
+          </select>
+        )}
         <strong>
           {live ? "LIVE · " : ""}
           {clock(at)} {!live && <small>/ {clock(length)}</small>}
@@ -290,14 +319,26 @@ export function Timeline({
       />
       <div className="controls">
         <div className="markers">
-          <small>CLOSE-UPS</small>
+          <small>
+            {lane === "default"
+              ? "CLOSE-UPS"
+              : t("관찰", "EVENTS") + " · " + marks.length}
+          </small>
           {canPlay &&
             marks.map((m: any) => (
               <button
                 key={m.n}
                 title={m.note}
-                onClick={m.show || (() => seek(m.atMs))}
-                className={m.show ? "cutMark" : ""}
+                onClick={
+                  m.show
+                    ? () => {
+                        L([]);
+                        m.show();
+                      }
+                    : () => seek(m.atMs)
+                }
+                aria-pressed={m.event ? m.event === selected : undefined}
+                className={m.event ? "eventMark" : m.show ? "cutMark" : ""}
                 onDoubleClick={
                   m.show ? undefined : () => seek(m.atMs - 5000, true)
                 }

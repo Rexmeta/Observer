@@ -1,4 +1,4 @@
-import { Dashboard } from "./Dashboard";
+import { Dashboard, names } from "./Dashboard";
 import { Monitor } from "./signals";
 import { ResultReport } from "./ResultReport";
 import { Link2 } from "lucide-react";
@@ -595,27 +595,54 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
     index = live ? rows.length - 1 : Math.floor(at / 20);
   const [cuts, save] = useState<any[]>(d.cuts || []),
     [open, view] = useState("");
+  const [lane, setLane] = useState("default");
+  const [picked, pick] = useState<{ event: any } | null>(null);
+  const events = useMemo(
+    () =>
+      [...(d.dialogue || []), ...monitor.log].sort((a, b) => a.time - b.time),
+    [monitor.log, d.dialogue],
+  );
+  // Resolve the selection against current revisions. Never retain removed quotes.
+  const focus = picked && events.includes(picked.event) ? picked : null;
   const marks = useMemo(
     () =>
-      [
-        ...cuts.map((c) => ({
-          atMs: c.time,
-          note: "P" + c.person + " · " + c.kind,
-          show: () => {
-            video.current?.pause();
-            view(c.id);
-          },
-        })),
-        ...d.marks,
-        ...words.map((w: any) => ({ atMs: w.startMs, note: w.text })),
-        ...spans(rows, (r) => r[2], 200).map(([a]) => ({
-          atMs: a + offset,
-          note: "VAD",
-        })),
-      ]
+      (lane === "default"
+        ? [
+            ...cuts.map((c) => ({
+              atMs: c.time,
+              note: "P" + c.person + " · " + c.kind,
+              show: () => {
+                video.current?.pause();
+                view(c.id);
+              },
+            })),
+            ...d.marks,
+            ...words.map((w: any) => ({ atMs: w.startMs, note: w.text })),
+            ...spans(rows, (r) => r[2], 200).map(([a]) => ({
+              atMs: a + offset,
+              note: "VAD",
+            })),
+          ]
+        : events
+            .filter((e) =>
+              lane === "dialogue"
+                ? e.right
+                : !e.right && (lane === "motion" ? e.track : !e.track),
+            )
+            .map((e) => ({
+              atMs: e.time,
+              note: clock(e.time) + " · " + names[e.kind],
+              event: e,
+              show: () => {
+                video.current?.pause();
+                seek(e.time);
+                pick({ event: e });
+              },
+            }))
+      )
         .sort((a, b) => a.atMs - b.atMs)
         .map((m, i) => ({ ...m, n: String(i + 1).padStart(2, "0") })),
-    [words, d.marks, rows, cuts],
+    [words, d.marks, rows, cuts, lane, events, length, d.ready, live, offset],
   );
   const seek = (a: number, play = false) => {
     if (live || d.liveEnded) return;
@@ -769,9 +796,11 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
                 live,
                 audioEnd,
               }}
-              seek={(ms: number) => {
-                video.current?.pause();
-                seek(ms);
+              focus={focus?.event}
+              clearFocus={() => pick(null)}
+              seek={(ms: number, play = false) => {
+                if (!play) video.current?.pause();
+                seek(ms, play);
               }}
             />
           )}
@@ -881,6 +910,12 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         />
       </div>
       <Timeline
+        lane={lane}
+        onLane={(next: string) => {
+          setLane(next);
+          pick(null);
+        }}
+        selected={focus?.event}
         {...{
           at,
           length,

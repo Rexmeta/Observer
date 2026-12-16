@@ -1299,3 +1299,78 @@ button:disabled {
     max-height: 90%;
   }
 }
+
+.legend .lane {
+  background: #10292d;
+  color: var(--mint);
+  border: 1px solid #355457;
+  border-radius: 5px;
+  padding: 0.25em 0.45em;
+  font-size: 0.86em;
+  width: auto;
+}
+.markers button.eventMark[aria-pressed="true"] {
+  background: var(--mint);
+  color: #081518;
+}
+.hud.history .quoteRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px;
+  border-left: 2px solid #395255;
+}
+.hud.history .quoteRow[data-active="true"] {
+  background: #173738;
+  border-color: var(--mint);
+}
+.hud .quoteRow time {
+  display: block;
+  color: var(--mint);
+}
+.hud .quoteRow button {
+  display: block;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.hud .quoteRow .contextPlay {
+  width: auto;
+  flex: none;
+  color: var(--lime);
+  padding: 4px;
+}
+.hud .allEvents {
+  color: var(--mint);
+  margin: 0 8px 6px;
+}
+@media (max-width: 540px) {
+  .legend:has(.lane) label:first-child {
+    display: none;
+  }
+  .legend .lane {
+    font-size: 11px;
+    max-width: 85px;
+  }
+}
+.hud.dockLeft {
+  left: 2%;
+  right: auto;
+}
+.hud.dockLeft ~ .badge {
+  left: auto;
+  right: 2%;
+}
+.screen:has(.progress) .hud.dockLeft ~ .badge {
+  top: 16%;
+}
+.hud.history:has(.allEvents) {
+  width: min(310px, 42%);
+}
+.hud.history .allEvents {
+  margin-top: 6px;
+}
+@media (max-width: 700px) {
+  .hud.history:has(.allEvents) {
+    width: min(310px, 85%);
+  }
+}
