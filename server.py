@@ -1,7 +1,8 @@
 from result_report import ReportRequest, generate
 from links import Link, import_video
-from nonverbal import summary, Batch, ingest
+from nonverbal import summary, LocalBatch, ingest
 from wordmodel import Word
+from dialogue import dialogue
 from core import (
     Path,
     db,
@@ -116,7 +117,7 @@ def result(sid: str, b: ReportRequest):
 
 
 @app.post("/ui/{sid}/observations")
-def observations(sid: str, b: Batch):
+def observations(sid: str, b: LocalBatch):
     return ingest(sid, b)
 
 
@@ -128,7 +129,7 @@ def observation_report(sid: str):
 @app.get("/ui/{sid}")
 def read(sid: str):
     d = get(sid)
-    return dict(**d, pairs=list(comparisons(d)))
+    return dict(**d, pairs=list(comparisons(d)), dialogue=dialogue(d))
 
 
 @app.delete("/ui/{sid}")

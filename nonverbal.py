@@ -27,13 +27,39 @@ class Observation(BaseModel, extra="forbid"):
         return self
 
 
+class Signal(BaseModel, extra="forbid"):
+    time: int = Field(ge=0, le=86400000)
+    track: int = Field(ge=0)
+    kind: Literal[
+        "tilt", "brow", "mouth", "brief", "shoulder", "pitch", "level", "pause"
+    ]
+    value: float = Field(ge=-1000, le=5000)
+    base: float = Field(ge=-1000, le=5000)
+    duration: int | None = Field(None, ge=60, le=500)
+
+
 class Batch(BaseModel, extra="forbid"):
     consent: Literal[True]
     samples: list[Observation] = Field(max_length=500)
 
 
+class LocalBatch(Batch):
+    signals: list[Signal] = Field(default_factory=list, max_length=300)
+
+
 def ingest(sid, batch, external=False):
     with edit(sid) as d:
+        if not external and isinstance(batch, LocalBatch) and batch.signals:
+            saved = {
+                (r["kind"], r["time"], r["track"]): r for r in d.get("signals", [])
+            }
+            for item in batch.signals:
+                saved[item.kind, item.time, item.track] = item.model_dump(
+                    exclude_none=True
+                )
+            d["signals"] = sorted(
+                saved.values(), key=lambda r: r["time"], reverse=True
+            )[:300]
         if external:
             d["externalObservations"] = True
         if not external and (d.get("externalObservations") or d.get("approved")):
@@ -139,5 +165,5 @@ def summary(d):
                 and w["startMs"] <= event["atMs"] + 500
                 and w["endMs"] >= event["atMs"] - 500
             ][:3]
-    result["evidence"] = evidence(d["words"],rows,result["tracks"])
+    result["evidence"] = evidence(d["words"], rows, result["tracks"])
     return result

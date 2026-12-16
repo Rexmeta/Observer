@@ -492,3 +492,57 @@ def test_youtube_import_and_result(monkeypatch, tmp_path):
         assert partial["nonverbal"]["sampleCount"] == 3
     finally:
         c.remove(sid)
+
+
+def test_monitor_recomputes_transcript_and_retains_samples():
+    client = TestClient(app)
+    client.get("/")
+    sid = c.create("Dashboard")
+    path = "/ui/" + sid
+
+    def say(i, text, speaker="A", revision=1, withdrawn=False):
+        item = dict(
+            id=str(i),
+            startMs=i * 1500,
+            endMs=i * 1500 + 1200,
+            text=text,
+            speakerId=speaker,
+            revision=revision,
+            withdrawn=withdrawn,
+        )
+        return client.post(path + "/words", json=dict(words=[item])).json()["dialogue"]
+
+    say(0, "저는 긴장됩니다.")
+    assert not any(
+        x["kind"] == "wording" for x in say(1, "저는 긴장하지 않습니다.", "B")
+    )
+    assert any(
+        x["kind"] == "wording" and x["left"] == "0"
+        for x in say(2, "저는 긴장하지 않습니다.")
+    )
+    assert not any(
+        x["kind"] == "wording"
+        for x in say(2, "저는 긴장하지 않습니다.", revision=2, withdrawn=True)
+    )
+    say(3, "전체 5명", None)
+    changes = say(4, "전체 8명", None)
+    assert any(x["kind"] == "unassigned" for x in changes)
+    assert not any(x["kind"] == "numbers" for x in changes)
+    say(5, "We had 7 employees.")
+    assert any(x["kind"] == "numbers" for x in say(6, "We had 8 employees."))
+    assert not any(
+        x["kind"] == "numbers" for x in say(6, "We had 7 employees.", revision=2)
+    )
+    payload = dict(
+        consent=True,
+        samples=[],
+        signals=[
+            dict(time=1200, track=1, kind="brief", base=15, value=24, duration=120)
+        ],
+    )
+    for _ in range(2):
+        assert client.post(path + "/observations", json=payload).is_success
+    assert client.get(path).json()["signals"] == payload["signals"]
+    payload["signals"][0]["kind"] = "lie"
+    assert client.post(path + "/observations", json=payload).status_code == 422
+    c.remove(sid)

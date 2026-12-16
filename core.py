@@ -119,13 +119,18 @@ def comparisons(d):
         if w.get("withdrawn") or not w.get("speakerId"):
             continue
         t = w["text"].strip()
-        if re.search(r"정정|초기|현재|계획|실적|가정|초안|최종|\?|라고|라면|수정", t):
+        if re.search(
+            r"정정|초기|현재|계획|실적|가정|초안|최종|\?|라고|라면|수정|[“”]|\b(?:correction|actually|draft|forecast|initially|currently|revised)\b",
+            t,
+            re.I,
+        ):
             continue
         pattern = r"\d{4}[-./]\d{1,2}[-./]\d{1,2}|(?:\d{4}년\s*)?\d{1,2}월\s*\d{1,2}일|\d+(?:[.,]\d+)*"
         nums = re.findall(pattern, t)
         if len(nums) != 1 or not re.search(
-            r"\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d\s*(명|원|개|년|월|일|%|시간|건|대|주|분|회)",
+            r"\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d\s*(명|원|개|년|월|일|%|시간|건|대|주|분|회|(?:people|employees|days?|weeks?|months?|years?|hours?|minutes?|items?|units?|dollars?|percent)\b)",
             t,
+            re.I,
         ):
             continue
         key = (w["speakerId"], w.get("context"), re.sub(pattern, "#", t))

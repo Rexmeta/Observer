@@ -88,13 +88,37 @@ self.onmessage = async ({
       console.warn(String(e));
     }
     let lines: any[] = [];
+    let shoulder: number | undefined;
     if (body) {
-      pose ??= await PoseLandmarker.createFromOptions(
-        { ...files, wasmLoaderPath: files.wasmLoaderPath + "?pose" },
-        opts("pose_landmarker_lite"),
-      );
-      for (const p of pose.detect(bitmap).landmarks)
-        lines.push([15, 13, 11, 12, 14, 16].map((i) => xy(p[i])));
+      try {
+        pose ??= await PoseLandmarker.createFromOptions(
+          { ...files, wasmLoaderPath: files.wasmLoaderPath + "?pose" },
+          opts("pose_landmarker_lite"),
+        );
+        for (const p of pose.detect(bitmap).landmarks) {
+          if (
+            [p[11], p[12]].some(
+              (pt) =>
+                pt.visibility < 0.7 ||
+                pt.x < 0 ||
+                pt.x > 1 ||
+                pt.y < 0 ||
+                pt.y > 1,
+            )
+          )
+            continue;
+          lines.push([15, 13, 11, 12, 14, 16].map((i) => xy(p[i])));
+          if (faces.length !== 1) continue;
+          const [x, y, r, b] = faces[0].box;
+          if (p[0].x < x || p[0].x > r || p[0].y < y || p[0].y > b) continue;
+          const dx = (p[11].x - p[12].x) * bitmap.width,
+            dy = (p[11].y - p[12].y) * bitmap.height;
+          if (Math.abs(dx) > 50)
+            shoulder = Math.round((Math.atan(dy / dx) * 1800) / Math.PI) / 10;
+        }
+      } catch {
+        degraded = true;
+      }
     }
     if (hands) {
       hand ??= await HandLandmarker.createFromOptions(
@@ -120,7 +144,8 @@ self.onmessage = async ({
         time,
         faces,
         degraded,
-        version: 2,
+        version: 3,
+        shoulder,
         lines,
         generation,
         low,

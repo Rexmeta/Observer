@@ -65,6 +65,8 @@ export function Tracking({
   live,
   onFlag,
   observationBuffer,
+  monitor,
+  audioEnd,
   notify,
   visible,
   rows,
@@ -93,7 +95,7 @@ export function Tracking({
   });
   const controls = useRef<any>({});
   const refs = useRef<any>({});
-  refs.current = { rows, words: session.words, cuts, zoom };
+  refs.current = { rows, words: session.words, cuts, zoom, audioEnd };
   function capture(kind: string, manual: boolean) {
     const st = state.current,
       item = st.latest;
@@ -270,6 +272,7 @@ export function Tracking({
         c.fillText("P" + p.id, left + 5, Math.max(1, top - 23) + 15);
       }
       const observation = observe(data, f, W, H, f?.id || 0);
+      monitor.frame({ ...observation, shoulder: data.shoulder });
       observationBuffer.current.set(Math.floor(t / 200), observation);
       if (data.degraded) onFlag("secondary detector unavailable");
       if (f && observation.quality !== "usable") {
@@ -329,10 +332,15 @@ export function Tracking({
           const word = refs.current.words.find(
             (a: any) => !a.withdrawn && a.startMs <= t && t < a.endMs,
           );
-          const audio = refs.current.rows.slice(
-            Math.max(0, Math.floor(t / 20) - 30),
-            Math.floor(t / 20),
-          );
+          const end = live
+            ? Math.min(
+                refs.current.rows.length,
+                refs.current.rows.length +
+                  Math.floor((t - refs.current.audioEnd) / 20),
+              )
+            : Math.floor(t / 20);
+          const audio =
+            end > 0 ? refs.current.rows.slice(Math.max(0, end - 30), end) : [];
           const hz = audio
             .filter((r: any) => r[2] && r[1])
             .map((r: any) => r[1])
@@ -513,7 +521,7 @@ export function Tracking({
       const found = cache.current[t];
       if (
         found &&
-        found.version === 2 &&
+        found.version === 3 &&
         found.body === body &&
         found.hands === hands
       ) {
@@ -534,12 +542,16 @@ export function Tracking({
         busy = false;
       }
     }
+    let origin: number | undefined;
     function loop(_: number, meta: VideoFrameCallbackMetadata) {
       if (dead) return;
-      tick(live ? time.current : Math.round(meta.mediaTime * 1000));
+      const mediaMs = Math.round(meta.mediaTime * 1000);
+      if (live && origin === undefined) origin = mediaMs - time.current;
+      tick(live ? Math.max(0, mediaMs - origin!) : mediaMs);
       raf = v.requestVideoFrameCallback(loop);
     }
     function reset() {
+      monitor.reset();
       notify(null);
       generation++;
       clear();
@@ -596,6 +608,7 @@ export function Tracking({
     raf = v.requestVideoFrameCallback(loop);
     redraw();
     return () => {
+      monitor.reset();
       dead = true;
       flush();
       clearInterval(timer);

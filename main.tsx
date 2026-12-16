@@ -1,3 +1,5 @@
+import { Dashboard } from "./Dashboard";
+import { Monitor } from "./signals";
 import { ResultReport } from "./ResultReport";
 import { Link2 } from "lucide-react";
 import { meaning } from "./meaning";
@@ -318,8 +320,8 @@ function App() {
                   <>
                     <p>
                       {t(
-                        "면담 검토를 위해 이 기기에서 얼굴·음성·전사를 분석합니다. 이 앱을 사용하는 평가자가 열람하며 외부 AI로 보내지 않습니다. 파일과 분석 기록은 세션 삭제 시까지 보관합니다.",
-                        "Local face, audio and transcript analysis for interview review. Local reviewers can access records until deletion. No external AI.",
+                        "면담 검토를 위해 이 기기에서 얼굴·음성·전사를 분석합니다. 이 앱을 사용하는 평가자가 열람하며 외부 AI로 보내지 않습니다. 파일과 분석 기록(행동·음성 변화 시각 및 수치 포함)은 세션 삭제 시까지 보관합니다.",
+                        "Local face, audio and transcript analysis for interview review. Local reviewers can access records including movement and audio change times and measurements until deletion. No external AI.",
                       )}
                     </p>
                     {modal.url && (
@@ -368,7 +370,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
     [tab, T] = useState(""),
     [caption, C] = useState(true),
     [mirror, M] = useState(!!live),
-    [body, B] = useState(false),
+    [body, B] = useState(true),
     [hands, H] = useState(false),
     [visible, V] = useState(true),
     [playing, P] = useState(false),
@@ -378,22 +380,31 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
     [mobile, toggle] = useState(false),
     flags = useRef(new Set<string>()),
     stopper = useRef<() => void>(() => {});
+  const [audioEnd, setAudioEnd] = useState(0);
   const [notice, notify] = useState<any>(null);
+  const [monitor] = useState(() => new Monitor(d.signals || []));
   const observationBuffer = useRef(new Map<number, any>());
   const chainRef = useRef(Promise.resolve());
   function flushObservations() {
     const samples = Array.from(observationBuffer.current.values());
     observationBuffer.current.clear();
+    const signals = monitor.pending.splice(0, 300);
     chainRef.current = chainRef.current
       .catch(() => {})
       .then(async () => {
-        for (let i = 0; i < samples.length; i += 500) {
+        for (
+          let i = 0;
+          i < Math.max(samples.length, signals.length);
+          i += 500
+        ) {
           try {
             await api(d.id + "/observations", {
               consent: true,
+              signals: i === 0 ? signals : [],
               samples: samples.slice(i, i + 500),
             });
           } catch (e) {
+            if (i === 0) monitor.pending.unshift(...signals);
             for (const row of samples.slice(i)) {
               const key = Math.floor(row.time / 200);
               if (!observationBuffer.current.has(key))
@@ -495,16 +506,23 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
             batch.push(data);
             if (batch.length === 30) transcribe();
           }
-          audio = audio.then(async () => {
-            const r = await api(
-              "audio",
-              new Blob([data], { type: "application/octet-stream" }),
-            );
-            if (active) {
-              if (r.some((x: any) => x[3])) flag("clipping");
-              sound((old) => [...old, ...r].slice(-3000));
-            }
-          });
+          const capturedAt = count;
+          audio = audio
+            .catch(() => {
+              flag("audio gap");
+              sound([]);
+            })
+            .then(async () => {
+              const r = await api(
+                "audio",
+                new Blob([data], { type: "application/octet-stream" }),
+              );
+              if (active) {
+                if (r.some((x: any) => x[3])) flag("clipping");
+                setAudioEnd(capturedAt);
+                sound((old) => [...old, ...r].slice(-3000));
+              }
+            });
         };
       });
       const release = () => {
@@ -738,6 +756,25 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
             onPause={() => P(false)}
             onEnded={() => A(length)}
           />
+          {(live || d.ready || d.liveEnded) && (
+            <Dashboard
+              {...{
+                d,
+                at,
+                monitor,
+                rows,
+                index,
+                body,
+                visible,
+                live,
+                audioEnd,
+              }}
+              seek={(ms: number) => {
+                video.current?.pause();
+                seek(ms);
+              }}
+            />
+          )}
           <div className="badge">
             <AudioLines />
             {live && "LIVE · "}
@@ -834,6 +871,8 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         <Tracking
           {...{ video, at, mirror, body, hands, live, visible }}
           notify={notify}
+          monitor={monitor}
+          audioEnd={audioEnd}
           observationBuffer={observationBuffer}
           session={d}
           rows={rows}
