@@ -91,6 +91,8 @@ def new(b: dict):
     sid = create(b["title"])
     with edit(sid) as d:
         d["lang"] = "en" if b.get("lang") == "en" else "ko"
+        if b.get("sourceType") == "youtube-tab":
+            d["sourceType"] = "youtube-tab"
     return sid
 
 

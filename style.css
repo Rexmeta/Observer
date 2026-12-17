@@ -1299,3 +1299,30 @@ button:disabled {
     max-height: 90%;
   }
 }
+.tabHint {
+  font-size: 0.94rem;
+  color: var(--mint);
+}
+.tabInstructions {
+  border-left: 3px solid var(--mint);
+  padding: 1em 1.2em;
+  background: #0a1d20;
+  line-height: 1.55;
+}
+.tabInstructions ol {
+  padding-left: 1.25em;
+  margin: 0.65em 0;
+}
+.tabInstructions li {
+  margin-bottom: 0.45em;
+}
+.tabInstructions li::marker {
+  color: var(--lime);
+}
+.tabActions {
+  gap: 0.5em;
+  flex-wrap: wrap;
+}
+.tabActions button {
+  flex: auto;
+}

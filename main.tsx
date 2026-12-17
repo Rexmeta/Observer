@@ -1,3 +1,4 @@
+import { captureTab, openWatch, youtubeTab } from "./youtubeTab";
 import { Dashboard } from "./Dashboard";
 import { Monitor } from "./signals";
 import { ResultReport } from "./ResultReport";
@@ -43,6 +44,7 @@ function App() {
     [error, warn] = useState(""),
     [live, stream] = useState<MediaStream>(),
     [busy, wait] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const reload = () => api("list").then(put);
   useEffect(() => {
@@ -60,6 +62,54 @@ function App() {
       {name}
     </strong>
   );
+  async function shareYouTube() {
+    setSharing(true);
+    warn("");
+    let source: MediaStream | undefined;
+    try {
+      source = await captureTab();
+      const sid = await api("new", {
+        title: "YouTube · " + modal.youtube.id,
+        lang: en ? "en" : "ko",
+        sourceType: "youtube-tab",
+      });
+      const session = await api(sid);
+      if (source.getVideoTracks()[0].readyState === "ended") {
+        await api(sid, undefined, "DELETE");
+        throw new Error("ended");
+      }
+      setLink("");
+      open(null);
+      stream(source);
+      setD(session);
+    } catch (err) {
+      source?.getTracks().forEach((track) => track.stop());
+      const reason = err instanceof Error ? err.message : "";
+      warn(
+        reason === "unsupported"
+          ? t(
+              "탭 공유를 지원하는 데스크톱 Chrome 또는 Edge에서 열어 주세요.",
+              "Open in desktop Chrome or Edge for tab sharing.",
+            )
+          : reason === "tab_only"
+            ? t(
+                "창이나 화면 전체 대신 YouTube 브라우저 탭을 선택하세요.",
+                "Choose the YouTube browser tab, not a window or monitor.",
+              )
+            : err instanceof DOMException && err.name === "NotAllowedError"
+              ? t(
+                  "공유가 취소되었거나 허용되지 않았습니다. 다시 선택할 수 있습니다.",
+                  "Sharing cancelled or denied. You can try again.",
+                )
+              : t(
+                  "탭 분석을 시작하지 못했습니다. 영상 재생과 공유 권한을 확인하세요.",
+                  "Could not start tab analysis. Check playback and sharing permission.",
+                ),
+      );
+    } finally {
+      setSharing(false);
+    }
+  }
   async function enter(x: any) {
     open(null);
     wait(true);
@@ -74,12 +124,13 @@ function App() {
         setLink("");
         setD(await api(sid));
       } catch (err) {
+        if (x.youtube) open(x);
         const msg = String(err);
         warn(
           msg.includes("youtube_unavailable")
             ? t(
-                "YouTube 접근이 제한되었거나 지원되는 영상이 없습니다. 권한이 있는 영상 파일을 열어 주세요.",
-                "YouTube unavailable. Open an authorized video file.",
+                "파일 가져오기가 제한됐습니다. 재생 가능한 YouTube 탭을 공유해 주세요.",
+                "Download unavailable. Share a playable YouTube tab.",
               )
             : msg.includes("link_size")
               ? t("링크 영상은 1GB까지 지원합니다.", "Link limit is 1 GB.")
@@ -190,7 +241,12 @@ function App() {
                 </span>
                 <ChevronRight />
               </button>
-              <button onClick={() => open("live")}>
+              <button
+                onClick={() => {
+                  record(false);
+                  open("live");
+                }}
+              >
                 <Video />
                 <span>
                   {t("실시간 분석", "Live analysis")}
@@ -205,16 +261,24 @@ function App() {
               className="linkImport"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!busy)
-                  open({
-                    url: link.trim(),
-                    name: t("영상 링크 분석", "Analyze video link"),
-                  });
+                if (busy) return;
+                warn("");
+                const youtube = youtubeTab(link);
+                record(false);
+                if (youtube) openWatch(youtube.watch);
+                open({
+                  youtube,
+                  url: youtube?.watch || link.trim(),
+                  name: youtube
+                    ? t("YouTube 탭 분석", "Analyze YouTube tab")
+                    : t("영상 링크 분석", "Analyze video link"),
+                });
               }}
             >
               <Link2 />
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 required
                 maxLength={8192}
                 value={link}
@@ -226,9 +290,19 @@ function App() {
                 aria-label={t("영상 링크", "Video link")}
               />
               <button className="primary" disabled={busy || !link.trim()}>
-                {t("링크 분석", "Analyze link")}
+                {youtubeTab(link)
+                  ? t("YouTube 열기 ↗", "Open YouTube ↗")
+                  : t("링크 분석", "Analyze link")}
               </button>
             </form>
+            {youtubeTab(link) && (
+              <p className="tabHint">
+                {t(
+                  "새 탭에서 영상을 연 뒤 여기로 돌아와 YouTube 탭을 공유하세요. 데스크톱 Chrome·Edge를 권장합니다.",
+                  "Return here after the video opens to share the YouTube tab. Use desktop Chrome or Edge.",
+                )}
+              </p>
+            )}
             <input
               type="file"
               hidden
@@ -288,7 +362,13 @@ function App() {
                         ? t("실시간 분석", "Live analysis")
                         : modal.name}
                   </h2>
-                  <button onClick={() => open(null)}>
+                  <button
+                    disabled={sharing}
+                    onClick={() => {
+                      open(null);
+                      warn("");
+                    }}
+                  >
                     <X />
                   </button>
                 </div>
@@ -324,7 +404,44 @@ function App() {
                         "Local face, audio and transcript analysis for interview review. Local reviewers can access records including movement and audio change times and measurements until deletion. No external AI.",
                       )}
                     </p>
-                    {modal.url && (
+                    {modal.youtube && (
+                      <div className="tabInstructions">
+                        <a
+                          href={modal.youtube.watch}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          YouTube · {modal.youtube.id} ↗
+                        </a>
+                        <ol>
+                          <li>
+                            {t(
+                              "YouTube 탭에서 광고가 끝나면 원하는 시작 지점에 일시정지하세요. 탭이 열리지 않았다면 위 링크를 누르세요.",
+                              "Pause the YouTube tab at the desired start after ads. Use the link above if it did not open.",
+                            )}
+                          </li>
+                          <li>
+                            {t(
+                              "아래 버튼을 누르고 해당 탭을 선택하세요. 음성·전사 분석에는 ‘탭 오디오 공유’를 켜세요.",
+                              "Select the YouTube tab in the picker. Enable tab audio for voice and transcription.",
+                            )}
+                          </li>
+                          <li>
+                            {t(
+                              "영상을 재생한 뒤 Observer로 돌아오세요. 공유한 탭 전체가 분석되므로 다른 페이지로 이동하기 전에 공유를 종료하세요.",
+                              "Play the video and return to Observer. Stop sharing before navigating elsewhere in the shared tab.",
+                            )}
+                          </li>
+                        </ol>
+                        <small>
+                          {t(
+                            "분석 권한이 있는 영상만 사용하세요. 시간은 공유 시작 기준입니다. 카메라와 마이크는 사용하지 않습니다.",
+                            "Use only authorized content. Times start at sharing. No camera or microphone is used.",
+                          )}
+                        </small>
+                      </div>
+                    )}
+                    {modal.url && !modal.youtube && (
                       <p>
                         {t(
                           "링크 제공처에 접속해 영상 한 편을 다운로드합니다. 저장과 분석이 허용된 공개 영상만 사용하세요. 최대 1GB.",
@@ -332,10 +449,11 @@ function App() {
                         )}
                       </p>
                     )}
-                    {modal === "live" && (
+                    {(modal === "live" || modal.youtube) && (
                       <label>
                         <input
                           type="checkbox"
+                          disabled={sharing}
                           checked={rec}
                           onChange={(e) => record(e.target.checked)}
                         />
@@ -345,14 +463,45 @@ function App() {
                         )}
                       </label>
                     )}
-                    <div className="row">
-                      <button onClick={() => enter("manual")}>
-                        {t("전사·수동 평가만", "Manual only")}
-                      </button>
-                      <button className="primary" onClick={() => enter(modal)}>
-                        {t("처리 권한 확인 및 시작", "Authorize and start")}
-                      </button>
-                    </div>
+                    {modal.youtube ? (
+                      <div className="row tabActions">
+                        <button
+                          disabled={sharing}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                t(
+                                  "녹화 설정과 관계없이 영상 전체를 내려받아 저장합니다. 다운로드와 분석 권한이 있습니까?",
+                                  "This stores the full video regardless of recording settings. Do you have permission to download and analyze it?",
+                                ),
+                              )
+                            )
+                              void enter(modal);
+                          }}
+                        >
+                          {t("파일로 가져오기", "Import as file")}
+                        </button>
+                        <button
+                          disabled={sharing}
+                          className="primary"
+                          onClick={shareYouTube}
+                        >
+                          {t("권한 확인 및 탭 공유", "Authorize and share tab")}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="row">
+                        <button onClick={() => enter("manual")}>
+                          {t("전사·수동 평가만", "Manual only")}
+                        </button>
+                        <button
+                          className="primary"
+                          onClick={() => enter(modal)}
+                        >
+                          {t("처리 권한 확인 및 시작", "Authorize and start")}
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </article>
@@ -369,7 +518,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
     [at, A] = useState(0),
     [tab, T] = useState(""),
     [caption, C] = useState(true),
-    [mirror, M] = useState(!!live),
+    [mirror, M] = useState(!!live && d.sourceType !== "youtube-tab"),
     [body, B] = useState(true),
     [hands, H] = useState(false),
     [visible, V] = useState(true),
@@ -459,21 +608,32 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
       v.srcObject = live;
       v.muted = true;
       v.play();
-      const ctx = new AudioContext({ sampleRate: 16000 }),
+      const hasAudio = live
+        .getAudioTracks()
+        .some((track: MediaStreamTrack) => track.readyState === "live");
+      const ctx = hasAudio ? new AudioContext({ sampleRate: 16000 }) : null,
         chunks: Blob[] = [];
       const recorder = rec ? new MediaRecorder(live) : null;
       let active = true,
         count = 0,
+        audioDuration = 0,
         batch: Int16Array[] = [],
         chain = Promise.resolve(),
         audio = Promise.resolve();
+      const recorded = recorder
+        ? new Promise<void>((resolve) => {
+            recorder.onstop = () => resolve();
+          })
+        : Promise.resolve();
       if (recorder) {
-        recorder.ondataavailable = (e) => chunks.push(e.data);
+        recorder.ondataavailable = (e) => {
+          if (e.data.size) chunks.push(e.data);
+        };
         recorder.start(1000);
       }
       function transcribe() {
         if (!stt || !batch.length) return;
-        const offset = count - batch.length * 200,
+        const offset = audioDuration - batch.length * 200,
           blob = new Blob(batch as BlobPart[], {
             type: "application/octet-stream",
           });
@@ -493,52 +653,71 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
             flag("STT unavailable");
           });
       }
-      ctx.audioWorklet.addModule("/audio.js").then(() => {
-        if (!active) return;
-        const work = new AudioWorkletNode(ctx, "pcm");
-        ctx.createMediaStreamSource(live).connect(work);
-        work.connect(ctx.destination);
-        work.port.onmessage = ({ data }) => {
-          if (!active) return;
-          count += 200;
+      const started = performance.now();
+      let timer = 0;
+      function videoClock() {
+        if (!active || timer) return;
+        if (!count || live.getVideoTracks()[0]?.readyState === "live")
+          flag(d.sourceType === "youtube-tab" ? "no tab audio" : "no audio");
+        timer = window.setInterval(() => {
+          count = Math.round(performance.now() - started);
           A(count);
-          if (stt) {
-            batch.push(data);
-            if (batch.length === 30) transcribe();
-          }
-          const capturedAt = count;
-          audio = audio
-            .catch(() => {
-              flag("audio gap");
-              sound([]);
-            })
-            .then(async () => {
-              const r = await api(
-                "audio",
-                new Blob([data], { type: "application/octet-stream" }),
-              );
-              if (active) {
-                if (r.some((x: any) => x[3])) flag("clipping");
-                setAudioEnd(capturedAt);
-                sound((old) => [...old, ...r].slice(-3000));
-              }
-            });
-        };
-      });
+        }, 200);
+      }
+      if (!ctx) videoClock();
+      ctx?.audioWorklet
+        .addModule("/audio.js")
+        .then(() => {
+          if (!active) return;
+          const work = new AudioWorkletNode(ctx, "pcm");
+          ctx.createMediaStreamSource(live).connect(work);
+          work.connect(ctx.destination);
+          work.port.onmessage = ({ data }) => {
+            if (!active || timer) return;
+            count += 200;
+            audioDuration = count;
+            A(count);
+            if (stt) {
+              batch.push(data);
+              if (batch.length === 30) transcribe();
+            }
+            const capturedAt = count;
+            audio = audio
+              .catch(() => {
+                flag("audio gap");
+                sound([]);
+              })
+              .then(async () => {
+                const r = await api(
+                  "audio",
+                  new Blob([data], { type: "application/octet-stream" }),
+                );
+                if (active) {
+                  if (r.some((x: any) => x[3])) flag("clipping");
+                  setAudioEnd(capturedAt);
+                  sound((old) => [...old, ...r].slice(-3000));
+                }
+              });
+          };
+        })
+        .catch(videoClock);
+      const videoTrack = live.getVideoTracks()[0];
+      const audioTrack = live.getAudioTracks()[0];
+      const stopSharing = () => stopper.current();
       const release = () => {
+        clearInterval(timer);
+        videoTrack?.removeEventListener("ended", stopSharing);
+        audioTrack?.removeEventListener("ended", videoClock);
         active = false;
         live.getTracks().forEach((x: any) => x.stop());
-        if (ctx.state !== "closed") ctx.close();
+        if (ctx && ctx.state !== "closed") ctx.close();
       };
       stopper.current = async () => {
-        const done = recorder
-          ? new Promise<void>((resolve) => {
-              recorder.onstop = () => resolve();
-              recorder.stop();
-            })
-          : Promise.resolve();
+        if (!active) return;
+        if (timer) count = Math.round(performance.now() - started);
+        if (recorder?.state === "recording") recorder.stop();
         release();
-        await done;
+        await recorded;
         await flushObservations();
         await chain;
         v.srcObject = null;
@@ -547,7 +726,8 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         A(0);
         sound([]);
         M(false);
-        if (recorder) await upload(d.id, new File(chunks, "capture.webm"));
+        if (recorder && chunks.length)
+          await upload(d.id, new File(chunks, "capture.webm"));
         else {
           await api(d.id + "/end", {
             duration: count,
@@ -556,7 +736,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
           if (batch.length && stt) {
             const words = await api(
               "stt?offset=" +
-                (count - batch.length * 200) +
+                (audioDuration - batch.length * 200) +
                 "&lang=" +
                 (en ? "en" : "ko"),
               new Blob(batch as BlobPart[], {
@@ -568,6 +748,9 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
           await refresh();
         }
       };
+      videoTrack?.addEventListener("ended", stopSharing, { once: true });
+      audioTrack?.addEventListener("ended", videoClock, { once: true });
+      if (videoTrack?.readyState === "ended") stopSharing();
       window.addEventListener("pagehide", release);
       return () => {
         release();
@@ -777,14 +960,21 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
           )}
           <div className="badge">
             <AudioLines />
-            {live && "LIVE · "}
-            {!rows[index]
-              ? t("신호 없음", "No signal")
-              : speech
-                ? current?.speakerId
-                  ? current.speakerId + t(" 발화 중", " speaking")
-                  : t("음성 감지", "Voice detected")
-                : t("비발화", "No speech")}
+            {live &&
+              (d.sourceType === "youtube-tab" ? "YouTube · " : "LIVE · ")}
+            {live &&
+            d.sourceType === "youtube-tab" &&
+            !live
+              .getAudioTracks()
+              .some((x: MediaStreamTrack) => x.readyState === "live")
+              ? t("영상만 · 탭 오디오 꺼짐", "Video only · no tab audio")
+              : !rows[index]
+                ? t("신호 없음", "No signal")
+                : speech
+                  ? current?.speakerId
+                    ? current.speakerId + t(" 발화 중", " speaking")
+                    : t("음성 감지", "Voice detected")
+                  : t("비발화", "No speech")}
           </div>
           {caption && current && (
             <div className="caption">
