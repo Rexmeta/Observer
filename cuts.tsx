@@ -1,5 +1,5 @@
 import { CutEvidence } from "./Evidence";
-import { meaning } from "./meaning";
+import { contextual, speechAt, cueLabel } from "./meaning";
 import React, { useRef, useState, useEffect } from "react";
 import { tr as t, clock } from "./shared";
 import { X, ChevronLeft, ChevronRight, Play } from "lucide-react";
@@ -206,9 +206,12 @@ export function CutView({
     end = Math.max(start + 1000, cut.time + (audio ? 1400 : 100));
   const Xpos = (v: number) => (1000 * (v - start)) / (end - start),
     Y = (v: number) => 110 - (96 * (v - lo)) / span;
-  const quote = session.words.find(
-    (w: any) => !w.withdrawn && w.startMs <= cut.time && w.endMs > cut.time,
-  );
+  const speech = speechAt(session, cut.time);
+  const quote =
+    !speech?.overlap &&
+    session.words.find(
+      (w: any) => !w.withdrawn && w.startMs <= cut.time && w.endMs > cut.time,
+    );
   const before = series.filter(
     ([time]) => time >= cut.time - 600 && time < cut.time - 120,
   );
@@ -345,10 +348,11 @@ export function CutView({
           <div className="detail">
             <label>POSSIBLE MEANING</label>
             <p>
-              {meaning(
+              {cueLabel(speech) && <b>{cueLabel(speech)} · </b>}
+              {contextual(
                 mode,
                 revised ? NaN : mode === "repeat" ? 0 : delta,
-                !!quote,
+                speech,
               )}
             </p>
           </div>

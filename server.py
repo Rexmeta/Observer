@@ -1,3 +1,4 @@
+from speech_context import timeline as speech_timeline
 from result_report import ReportRequest, generate
 from links import Link, import_video
 from nonverbal import summary, LocalBatch, ingest
@@ -131,7 +132,12 @@ def observation_report(sid: str):
 @app.get("/ui/{sid}")
 def read(sid: str):
     d = get(sid)
-    return dict(**d, pairs=list(comparisons(d)), dialogue=dialogue(d))
+    return dict(
+        **d,
+        pairs=list(comparisons(d)),
+        dialogue=dialogue(d),
+        speechTimeline=speech_timeline(d["words"]),
+    )
 
 
 @app.delete("/ui/{sid}")

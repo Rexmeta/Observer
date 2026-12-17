@@ -3,6 +3,7 @@
 from typing import Literal
 from statistics import median
 from pydantic import BaseModel, Field, model_validator
+from speech_context import link_events
 from core import edit
 from evidence import evidence
 
@@ -164,6 +165,7 @@ def summary(d):
                 if not w.get("withdrawn")
                 and w["startMs"] <= event["atMs"] + 500
                 and w["endMs"] >= event["atMs"] - 500
-            ][:3]
+            ]
+    link_events(result, d["words"])
     result["evidence"] = evidence(d["words"], rows, result["tracks"])
     return result

@@ -50,3 +50,133 @@ export function meaning(kind: string, delta: number, context: boolean) {
     "Articulation can change lip opening. Compare the movement with the sound.",
   );
 }
+
+// Half-open spans are split at every transcript boundary, including overlaps.
+export function speechAt(session: any, time: number) {
+  const spans = session.speechTimeline || [];
+  let lo = 0,
+    hi = spans.length;
+  while (lo < hi) {
+    const i = (lo + hi) >>> 1;
+    if (spans[i].endMs <= time) lo = i + 1;
+    else hi = i;
+  }
+  return spans[lo]?.startMs <= time ? spans[lo] : undefined;
+}
+const names: Record<string, string> = {
+  reported: t("인용 가능성", "Possible quotation"),
+  conditional: t("가정", "Conditional"),
+  clarify: t("재확인 표현", "Clarification cue"),
+  correct: t("정정·재진술", "Rephrasing"),
+  question: t("질문형", "Question form"),
+  contrast: t("대조", "Contrast"),
+  focus: t("강조 표현", "Emphasis cue"),
+  example: t("예시·나열", "Example or list"),
+  reason: t("근거·결과", "Reason or result"),
+  negated: t("부정 표현", "Negation"),
+};
+export function cueLabel(s: any) {
+  if (s?.overlap) return t("전사 구간 중첩", "Overlapping transcripts");
+  if (!s?.cues) return "";
+  const key = [
+    "reported",
+    "conditional",
+    "negated",
+    "clarify",
+    "correct",
+    "question",
+    "contrast",
+    "focus",
+    "example",
+    "reason",
+  ].find((k) => s.cues[k]);
+  return [
+    s.afterQuestion
+      ? t("다른 화자의 질문 직후", "After another speaker’s question")
+      : "",
+    key ? names[key] + " · “" + s.cues[key] + "”" : "",
+  ]
+    .filter(Boolean)
+    .join(" / ");
+}
+export function reading(kind: string, s: any) {
+  if (s?.overlap)
+    return t(
+      "여러 발화가 겹쳐 특정 발화와의 연결을 보류합니다.",
+      "Overlapping transcripts prevent attribution.",
+    );
+  if (!s?.cues) return "";
+  const c = s.cues;
+  if (c.reported || c.conditional || c.negated)
+    return t(
+      "인용·가정·부정의 범위를 확인하세요. 이 구절을 본인의 상태로 해석하기 어렵습니다.",
+      "Check attribution, conditions and negation before treating this as self-report.",
+    );
+  if (kind === "pause")
+    return t(
+      "전사 경계와 실제 쉼이 일치하는지 원음을 확인하세요.",
+      "Check the transcript boundary against the recorded pause.",
+    );
+  if (kind === "mouth")
+    return t(
+      "해당 구절의 발음과 겹친 움직임일 수 있습니다. 모음과 호흡을 확인하세요.",
+      "Check articulation and breathing during this phrase.",
+    );
+  if (kind === "hand")
+    return c.example || c.contrast
+      ? t(
+          "손으로 항목을 구분했을 수 있습니다. 손이 보인 시점과 실제 동작을 대조하세요.",
+          "Check whether a gesture actually separated the items.",
+        )
+      : t(
+          "손이 보인 시점과 설명 대상을 대조하세요. 검출만으로 의미를 알 수 없습니다.",
+          "Check what was described when the hand appeared. Visibility alone is inconclusive.",
+        );
+  if (kind === "shoulder" || kind === "tilt")
+    return s.afterQuestion
+      ? t(
+          "질문 뒤 발언 순서가 바뀌며 자세도 바뀌었을 수 있습니다. 구도 변화를 확인하세요.",
+          "Check posture and camera motion at the turn change.",
+        )
+      : "";
+  if (kind === "repeat" || c.correct)
+    return t(
+      "말을 고쳐 시작한 부분일 수 있습니다. 바뀐 단어와 전사 중복을 확인하세요.",
+      "Check for a restart, changed wording or duplicate transcription.",
+    );
+  if (c.clarify || c.question)
+    return kind === "brow" || kind === "brief"
+      ? t(
+          "질문을 표시하는 동작일 수 있습니다. 화자와 청자 중 누구의 눈썹이 움직였는지 확인하세요.",
+          "This may accompany a question. Check whose brows moved.",
+        )
+      : t(
+          "질문 끝의 억양일 수 있습니다. 화자 교대와 문장 끝을 대조하세요.",
+          "Check question intonation against a speaker change.",
+        );
+  if (c.focus || c.contrast || c.example || c.reason)
+    return t(
+      "설명의 초점을 옮기는 대목일 수 있습니다. 표시된 표현과 소리·동작의 순서를 확인하세요.",
+      "This may mark a shift of focus. Compare the cue with the timing of speech and movement.",
+    );
+  if (s.afterQuestion)
+    return t(
+      "답변을 시작하며 나타난 변화일 수 있습니다. 직전 질문과 화자 전환을 확인하세요.",
+      "Check for a turn change at the start of a response.",
+    );
+  return "";
+}
+export function contextual(kind: string, delta: number, s: any) {
+  const base = meaning(kind, delta, !!s?.cues);
+  if (s?.status === "missing")
+    return t(
+      "같은 시각의 전사가 없어 발화와의 관계를 보류합니다.",
+      "No concurrent transcript. Speech interpretation withheld.",
+    );
+  if (
+    !Number.isFinite(delta) ||
+    Math.abs(delta) < ({ tilt: 7, mouth: 10, brow: 5 } as any)[kind]
+  )
+    return base;
+  return reading(kind, s) || base;
+}

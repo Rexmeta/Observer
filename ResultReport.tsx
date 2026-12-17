@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { api, clock, tr as t, download } from "./shared";
+import { cueLabel } from "./meaning";
 import { Feedback } from "./Feedback";
 import { scan } from "./scan";
 import { X, FileChartColumn } from "lucide-react";
@@ -27,9 +28,23 @@ function Findings({ data, seek }: any) {
     hand: t("손 검출", "Hand detected"),
   };
   if (!highlights.length) return null;
+  const counts = data.speechContext?.counts;
   return (
     <section className="findings">
       <h3>{t("대표 장면", "Key moments")}</h3>
+      {counts && (
+        <div className="speechCue">
+          <b>{t("발화 맥락", "Speech context")}</b>　{t("단일 발화", "Single")}{" "}
+          {counts.aligned || 0} / {highlights.length}　
+          {t("중첩", "Overlapping")} {counts.overlap || 0}　
+          {t("전사 공백", "Unmatched")} {counts.missing || 0}
+          <br />
+          {t(
+            "관찰 시각과 전사 구간을 대조했습니다. 화면 인물과 화자의 일치 여부는 직접 확인하세요.",
+            "Matches use transcript timing. Verify the person speaking.",
+          )}
+        </div>
+      )}
       {highlights.slice(0, 5).map((e: any) => (
         <p key={e.track + e.kind}>
           {seek ? (
@@ -49,7 +64,9 @@ function Findings({ data, seek }: any) {
               (e.delta > 0 ? "+" : "") +
               e.delta +
               (e.kind === "tilt" ? "°" : "% IOD")}
-          {e.context.length > 0 && <span>　“{e.context[0].text}”</span>}
+          {cueLabel(e.speech) && <b> · {cueLabel(e.speech)}</b>}{" "}
+          {(!e.speech || e.speech.status === "aligned") &&
+            e.context.length > 0 && <span>　“{e.context[0].text}”</span>}
         </p>
       ))}
       {highlights.length > 5 && (

@@ -1,5 +1,5 @@
 import { Evidence } from "./Evidence";
-import { meaning } from "./meaning";
+import { contextual, cueLabel, meaning } from "./meaning";
 import React from "react";
 import { clock, tr as t } from "./shared";
 export function Feedback({ data, seek }: any) {
@@ -97,14 +97,47 @@ export function Feedback({ data, seek }: any) {
               </strong>{" "}
               {e.delta != null &&
                 " (Δ " + (e.delta > 0 ? "+" : "") + e.delta + ")"}
+              {e.speech && (
+                <div className="speechCue">
+                  <b>
+                    {cueLabel(e.speech) ||
+                      (e.speech.status === "missing"
+                        ? t("동시 발화 없음", "No concurrent transcript")
+                        : t("동시 발화", "Concurrent transcript"))}
+                  </b>
+                  {e.speech.afterQuestion && (
+                    <p>
+                      {t("직전 질문", "Prior question")} · “
+                      {e.speech.afterQuestion.text}” (+
+                      {e.speech.afterQuestion.gapMs} ms)
+                    </p>
+                  )}
+                  {e.speech.doi && (
+                    <a
+                      href={"https://doi.org/" + e.speech.doi}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {" "}
+                      ↗ {e.speech.doi}
+                    </a>
+                  )}
+                </div>
+              )}
               {e.context.map((w: any) => (
                 <p key={w.id}>
+                  {e.speech &&
+                    (w.id === e.speech.id
+                      ? t("동시", "At event")
+                      : t("인접·중첩", "Nearby/overlap"))}{" "}
                   {w.speakerId || "—"} “{w.text}”
                 </p>
               ))}
               <p>
                 <b>POSSIBLE MEANING</b>{" "}
-                {meaning(e.kind, e.delta ?? 0, e.context.length > 0)}
+                {e.speech
+                  ? contextual(e.kind, e.delta ?? 0, e.speech)
+                  : meaning(e.kind, e.delta ?? 0, e.context.length > 0)}
               </p>
               <p>
                 {e.kind === "hand"
@@ -123,10 +156,64 @@ export function Feedback({ data, seek }: any) {
       ))}
       <p>
         {t(
-          "IOD는 눈 사이 거리입니다. 인용은 같은 시점의 대화입니다. 인물과 화자의 일치 여부는 직접 확인하세요. 역량 점수에 반영하지 않습니다.",
+          "IOD는 눈 사이 거리입니다. 인용은 관찰 시각 전후 0.5초와 겹치는 발화입니다. 인물과 화자의 일치 여부는 직접 확인하세요. 역량 점수에 반영하지 않습니다.",
           "IOD means interocular distance. Verify speaker attribution. No scoring effect.",
         )}
       </p>
+      {data.speechContext && (
+        <section className="speechStudies">
+          <h3>{t("발화 맥락 연구와 한계", "Discourse research and limits")}</h3>
+          {Object.entries(data.speechContext.studies).map(([key, doi]: any) => (
+            <p key={key}>
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href={"https://doi.org/" + doi}
+              >
+                {
+                  (
+                    {
+                      repair: "Hömke et al. (2025)",
+                      question: "Nota et al. (2023)",
+                      focus: "Gabriel et al. (2025)",
+                      gesture: "Chu et al. (2026)",
+                    } as any
+                  )[key]
+                }
+              </a>{" "}
+              ·{" "}
+              {
+                (
+                  {
+                    repair: t(
+                      "대화 자료와 아바타 실험에서 눈썹 움직임과 재확인 방식이 관련됐습니다. 이 앱은 찡그림 자체를 분류하지 않습니다.",
+                      "Conversational repair varied with brow actions. Height alone cannot identify a furrow.",
+                    ),
+                    question: t(
+                      "아바타의 눈썹 움직임이 질문 인지 시간을 단축했습니다. 개인의 의도를 판정할 수 없습니다.",
+                      "Avatar brow movements sped question recognition. Intent is unknown.",
+                    ),
+                    focus: t(
+                      "스페인어 자극 30개 분석에서 앞선 실험의 약 30%는 강조 지점이 제대로 전달되지 않았습니다. 음높이만으로 강조를 정하지 않습니다.",
+                      "In a set of 30 Spanish stimuli, listeners missed focus in about 30%. Pitch alone is insufficient.",
+                    ),
+                    gesture: t(
+                      "4개 실험에서 손짓과 발화 중 한쪽을 방해하면 다른 쪽의 수행 시간도 늘었습니다. 손 검출만으로 동작의 뜻을 알 수 없습니다.",
+                      "Across four experiments, disrupting gesture or speech prolonged the other. Hand visibility cannot establish meaning.",
+                    ),
+                  } as any
+                )[key]
+              }
+            </p>
+          ))}
+          <small>
+            {t(
+              "연구 통계는 이 앱의 정확도나 개인별 확률이 아닙니다.",
+              "Study statistics do not estimate individual probabilities or app accuracy.",
+            )}
+          </small>
+        </section>
+      )}
       <Evidence data={data.evidence} seek={seek} />
       {data.sources.map((s: string) => (
         <div key={s}>

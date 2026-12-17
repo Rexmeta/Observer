@@ -1,3 +1,4 @@
+import { OverlayFilter } from "./stabilize";
 import { observe } from "./observation";
 import React, { useEffect, useRef, useState } from "react";
 import { api, tr, clock } from "./shared";
@@ -165,6 +166,7 @@ export function Tracking({
       raf = 0,
       pending: any = {},
       lastShown = -1;
+    const display = new OverlayFilter();
     function flush() {
       if (!live && Object.keys(pending).length) {
         api(session.id + "/track", pending).catch(() => {});
@@ -233,8 +235,13 @@ export function Tracking({
       let s = Math.min(w / W, h / H),
         x = (w - W * s) / 2,
         y = (h - H * s) / 2;
+      const observation = observe(data, f, W, H, f?.id || 0);
+      const stable = observation.quality === "usable";
+      display.begin(f?.id || 0, t, !stable);
+      const smooth = (p: P) => p.map((v, i) => display.point(v, i % 2 ? H : W));
+      const displayBox = stable ? smooth(f.box) : f?.box;
       if (f && refs.current.zoom) {
-        const [l, u, r, d] = f.box;
+        const [l, u, r, d] = displayBox;
         s = Math.max(
           s,
           Math.min(w / (W * (r - l) * 1.65), h / (H * (d - u) * 1.42)),
@@ -261,8 +268,17 @@ export function Tracking({
 
       if (data.low) onFlag("low light");
       if (data.shift) onFlag("possible camera motion");
-      for (const path of data.lines) line(c, mint, ...path.map(point));
-      candidates = tracks.map((p: any) => ({ ...p, screen: rect(p.box) }));
+      const markers = stable ? f.pts.map(smooth) : null;
+      display.endFace(data.shoulder != null);
+      for (const path of data.lines) {
+        const body = stable && path.length === 6 && data.shoulder != null;
+
+        line(c, mint, ...path.map((p: P) => point(body ? smooth(p) : p)));
+      }
+      candidates = tracks.map((p: any) => ({
+        ...p,
+        screen: rect(p === f ? displayBox : p.box),
+      }));
       for (const p of candidates) {
         if (p !== f && p.id !== st.id) corners(c, p.screen, mint, 14);
         const [left, top] = p.screen;
@@ -271,7 +287,6 @@ export function Tracking({
         c.fillStyle = "#081518";
         c.fillText("P" + p.id, left + 5, Math.max(1, top - 23) + 15);
       }
-      const observation = observe(data, f, W, H, f?.id || 0);
       monitor.frame({ ...observation, shoulder: data.shoulder });
       observationBuffer.current.set(Math.floor(t / 200), observation);
       if (data.degraded) onFlag("secondary detector unavailable");
@@ -400,8 +415,8 @@ export function Tracking({
       }
       last = f;
       lastShown = t;
-      const box = rect(f.box),
-        [a, b, l, r, u, d] = f.pts.map(point);
+      const box = rect(displayBox),
+        [a, b, l, r, u, d] = markers.map(point);
       corners(c, box, lime, Math.min(28, (box[2] - box[0]) * 0.13));
       line(c, mint, a, b);
       dot(c, a);

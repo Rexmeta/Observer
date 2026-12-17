@@ -1326,3 +1326,21 @@ button:disabled {
 .tabActions button {
   flex: auto;
 }
+.speechCue {
+  border-left: 3px solid var(--mint);
+  background: #66dad914;
+  padding: 0.6em 0.8em;
+  margin: 0.6em 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.speechCue b,
+.speechStudies a {
+  color: var(--mint);
+}
+@media print {
+  .speechCue b,
+  .speechStudies a {
+    color: inherit;
+  }
+}

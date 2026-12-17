@@ -3,7 +3,7 @@ import { Dashboard } from "./Dashboard";
 import { Monitor } from "./signals";
 import { ResultReport } from "./ResultReport";
 import { Link2 } from "lucide-react";
-import { meaning } from "./meaning";
+import { contextual, speechAt, cueLabel } from "./meaning";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -772,7 +772,10 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
     () => d.words.filter((w: any) => !w.withdrawn),
     [d.words],
   );
-  const current = words.find((w: any) => w.startMs <= at && at < w.endMs);
+  const activeSpeech = speechAt(d, at);
+  const current = activeSpeech?.overlap
+    ? undefined
+    : words.find((w: any) => w.startMs <= at && at < w.endMs);
   const length = d.duration || words.at(-1)?.endMs || 0,
     offset = live ? Math.max(0, at - 60000) : 0,
     index = live ? rows.length - 1 : Math.floor(at / 20);
@@ -855,6 +858,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
   const analyzing = job?.status === "running" || live;
   const fps = d.fps?.split("/").map(Number);
   const speech = rows[index]?.[2];
+  const noticeSpeech = notice ? speechAt(d, notice.time) : undefined;
   const validWords = words.filter(
     (w: any) => w.speakerId && w.endMs > w.startMs,
   );
@@ -1028,7 +1032,12 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
             </label>
             <b>{notice.label}</b>
             <label>POSSIBLE MEANING</label>
-            <small>{meaning(notice.kind, notice.delta, notice.context)}</small>
+            <small>
+              {cueLabel(noticeSpeech) && (
+                <strong>{cueLabel(noticeSpeech)} · </strong>
+              )}
+              {contextual(notice.kind, notice.delta, noticeSpeech)}
+            </small>
           </button>
         ) : (
           <button
@@ -1036,19 +1045,21 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
             onClick={() => (current ? seek(current.startMs) : T("text"))}
           >
             <label>
-              {current
-                ? words[0] === current
-                  ? t("첫 발화", "First utterance")
-                  : current.text.endsWith("?")
-                    ? t("확인 질문", "Question")
-                    : t("답변 중", "Response")
-                : t("현재 구간", "Current segment")}
+              {cueLabel(activeSpeech) ||
+                (current
+                  ? t("발화 중", "Speaking")
+                  : t("현재 구간", "Current segment"))}
               <small>{clock(current?.startMs ?? at)}</small>
             </label>
             <strong>
               {current
                 ? "“" + current.text + "”"
-                : t("현재 자막이 없습니다", "No active caption")}
+                : activeSpeech?.overlap
+                  ? t(
+                      "전사에서 화자를 확인하세요",
+                      "Check speakers in transcript",
+                    )
+                  : t("현재 자막이 없습니다", "No active caption")}
             </strong>
             <small>
               {current

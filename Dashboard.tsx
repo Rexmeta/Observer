@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { Activity, ChevronDown, ChevronUp, List, Download } from "lucide-react";
 import { clock, tr as t, download } from "./shared";
+import { speechAt, cueLabel, reading } from "./meaning";
 import type { Monitor } from "./signals";
 
 const names: Record<string, string> = {
@@ -151,7 +152,7 @@ export function Dashboard({
     (x) => x.kind === "numbers" || x.kind === "wording",
   );
   const recent = events.find(
-    (x) => !x.track || x.track === monitor.last?.track,
+    (x) => d.liveEnded || !x.track || x.track === monitor.last?.track,
   );
   const current =
     latest && at - latest.time < 6500
@@ -186,6 +187,7 @@ export function Dashboard({
         Math.abs(x.time - current.time) <= 800,
     );
   const item = (x: any) => {
+    const s = !x.right ? speechAt(d, x.time) : undefined;
     const right = words.get(x.right),
       left = words.get(x.left);
     const jump = (ms: number) => {
@@ -220,6 +222,12 @@ export function Dashboard({
           </div>
         ) : (
           <strong>{change(x)}</strong>
+        )}
+        {cueLabel(s) && (
+          <p className="speechCue">
+            <b>{cueLabel(s)}</b> {reading(x.kind, s)}{" "}
+            {t("화자 대조 필요", "Verify speaker")}
+          </p>
         )}
         <p>
           {t("확인", "Check")} · {explain(x)}
@@ -268,6 +276,7 @@ export function Dashboard({
                     session: d.id,
                     events: log.map((x) => ({
                       ...x,
+                      speech: !x.right ? speechAt(d, x.time) : undefined,
                       earlier: words.get(x.left)?.text,
                       quote: words.get(x.right)?.text,
                     })),
