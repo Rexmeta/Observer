@@ -1,8 +1,15 @@
+import type { Detail } from "./observation";
 // The time base is the source video or audio clock, never the UI refresh rate.
 export type Signal = {
   time: number;
   track: number;
   kind:
+    | "eyeDip"
+    | "yaw"
+    | "headPitch"
+    | "eyeGap"
+    | "browGap"
+    | "lipGap"
     | "tilt"
     | "brow"
     | "mouth"
@@ -19,6 +26,12 @@ type Point = {
   time: number;
   track: number;
   quality: string;
+  detail?: Detail;
+  eyeGap?: number;
+  browGap?: number;
+  lipGap?: number;
+  yaw?: number;
+  headPitch?: number;
   tilt?: number;
   brow?: number;
   mouth?: number;
@@ -35,6 +48,60 @@ export class Monitor {
   log: Signal[] = [];
   pending: Signal[] = [];
   candidate?: { time: number; base: number; peak: number; count: number };
+  private eyeDip?: {
+    time: number;
+    left: number;
+    right: number;
+    min: number;
+    count: number;
+  };
+  private eyes(p: Point, history: Point[], last?: Point) {
+    const l = p.detail?.eyeL,
+      r = p.detail?.eyeR;
+    if (l == null || r == null || !last || p.time - last.time > 100) {
+      this.eyeDip = undefined;
+      return;
+    }
+    const pending = this.eyeDip;
+    if (pending) {
+      const duration = p.time - pending.time;
+      if (duration > 500) {
+        this.eyeDip = undefined;
+        return;
+      }
+      if (l >= pending.left * 0.8 && r >= pending.right * 0.8) {
+        if (duration >= 60 && pending.count >= 2)
+          this.add({
+            kind: "eyeDip",
+            track: p.track,
+            time: pending.time,
+            duration,
+            base: round((pending.left + pending.right) / 2),
+            value: round(pending.min),
+          });
+        this.eyeDip = undefined;
+      } else if (l <= pending.left * 0.55 && r <= pending.right * 0.55) {
+        pending.min = Math.min(pending.min, (l + r) / 2);
+        pending.count++;
+      }
+      return;
+    }
+    const valid = history.filter(
+      (x) => x.detail?.eyeL != null && x.detail?.eyeR != null,
+    );
+    if (valid.length < 5 || p.time - valid[0].time < 800) return;
+    const left = median(valid.map((x) => x.detail!.eyeL!)),
+      right = median(valid.map((x) => x.detail!.eyeR!));
+    if (
+      left >= 12 &&
+      right >= 12 &&
+      l <= left * 0.55 &&
+      r <= right * 0.55 &&
+      (last.detail?.eyeL ?? 0) >= left * 0.8 &&
+      (last.detail?.eyeR ?? 0) >= right * 0.8
+    )
+      this.eyeDip = { time: p.time, left, right, min: (l + r) / 2, count: 1 };
+  }
   audioEnd = -1;
   last?: Point;
   constructor(saved: Signal[] = []) {
@@ -46,7 +113,8 @@ export class Monitor {
         (p) =>
           p.kind === s.kind &&
           p.track === s.track &&
-          Math.abs(s.time - p.time) < (s.kind === "brief" ? 600 : 2400),
+          Math.abs(s.time - p.time) <
+            (s.kind === "eyeDip" ? 150 : s.kind === "brief" ? 600 : 2400),
       )
     )
       return;
@@ -54,6 +122,7 @@ export class Monitor {
     this.pending.push(s);
   }
   reset() {
+    this.eyeDip = undefined;
     this.samples = [];
     this.candidate = undefined;
     this.last = undefined;
@@ -69,11 +138,25 @@ export class Monitor {
     )
       this.reset();
     else if (prev.time === p.time) return;
+    if (p.detail && p.quality === "usable") {
+      const d = p.detail;
+      const gap = (a?: number, b?: number) =>
+        a == null || b == null ? undefined : round(a - b);
+      p = {
+        ...p,
+        yaw: d.yaw,
+        headPitch: d.pitch,
+        eyeGap: gap(d.eyeL, d.eyeR),
+        browGap: gap(d.browL, d.browR),
+        lipGap: gap(d.cornerL, d.cornerR),
+      };
+    }
     this.last = p;
     if (p.quality !== "usable") return;
     this.samples = this.samples.filter((x) => p.time - x.time <= 2400);
     const history = this.samples.filter((x) => p.time - x.time >= 250);
     const last = this.samples.at(-1);
+    this.eyes(p, history, last);
     this.samples.push(p);
     if (!last || p.time - last.time > 100) this.candidate = undefined;
     if (history.length < 5 || p.time - history[0].time < 800) return;
@@ -82,6 +165,11 @@ export class Monitor {
       ["brow", 5],
       ["mouth", 10],
       ["shoulder", 10],
+      ["yaw", 12],
+      ["headPitch", 10],
+      ["eyeGap", 10],
+      ["browGap", 5],
+      ["lipGap", 5],
     ] as const) {
       const values = history.flatMap((x) =>
         x[kind] === undefined ? [] : [x[kind]!],
@@ -117,10 +205,7 @@ export class Monitor {
         } else if (Math.abs(diff) >= limit && Math.abs(last.brow! - base) <= 2)
           this.candidate = { time: p.time, base, peak: value, count: 1 };
       }
-      const previous = this.samples
-        .slice(0, -1)
-        .reverse()
-        .find((x) => x[kind] !== undefined);
+      const previous = last;
       if (
         previous &&
         p.time - previous.time <= 350 &&

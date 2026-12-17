@@ -8,12 +8,34 @@ from core import edit
 from evidence import evidence
 
 
+class FaceDetail(BaseModel, extra="forbid"):
+    yaw: float | None = Field(None, ge=-180, le=180)
+    pitch: float | None = Field(None, ge=-180, le=180)
+    roll: float | None = Field(None, ge=-180, le=180)
+    eyeL: float | None = Field(None, ge=0, le=70)
+    eyeR: float | None = Field(None, ge=0, le=70)
+    browL: float | None = Field(None, ge=-200, le=200)
+    browR: float | None = Field(None, ge=-200, le=200)
+    cornerL: float | None = Field(None, ge=-200, le=200)
+    cornerR: float | None = Field(None, ge=-200, le=200)
+    handOverlap: bool | None = None
+
+
 class Observation(BaseModel, extra="forbid"):
     time: int = Field(ge=0, le=86400000)
     track: int = Field(ge=0)
     quality: Literal[
-        "usable", "noFace", "multiple", "small", "side", "motion", "dark", "box"
+        "usable",
+        "noFace",
+        "multiple",
+        "small",
+        "side",
+        "motion",
+        "dark",
+        "box",
+        "partial",
     ]
+    detail: FaceDetail | None = None
     tilt: float | None = Field(None, ge=-180, le=180)
     mouth: float | None = Field(None, ge=0, le=200)
     brow: float | None = Field(None, ge=-200, le=200)
@@ -32,7 +54,20 @@ class Signal(BaseModel, extra="forbid"):
     time: int = Field(ge=0, le=86400000)
     track: int = Field(ge=0)
     kind: Literal[
-        "tilt", "brow", "mouth", "brief", "shoulder", "pitch", "level", "pause"
+        "eyeDip",
+        "yaw",
+        "headPitch",
+        "eyeGap",
+        "browGap",
+        "lipGap",
+        "tilt",
+        "brow",
+        "mouth",
+        "brief",
+        "shoulder",
+        "pitch",
+        "level",
+        "pause",
     ]
     value: float = Field(ge=-1000, le=5000)
     base: float = Field(ge=-1000, le=5000)
@@ -79,6 +114,48 @@ def ingest(sid, batch, external=False):
         return {"count": len(store)}
 
 
+def face_metrics(rows):
+    # Never pool limited estimates into the normal event baseline.
+    groups = {}
+    for r in rows:
+        d = r.get("detail")
+        if (
+            not d
+            or not r["track"]
+            or r["quality"] not in ("usable", "small", "side", "partial")
+        ):
+            continue
+        group = groups.setdefault(
+            r["track"], dict(track=r["track"], full={}, limited={}, handOverlap=0)
+        )
+        group["handOverlap"] += int(bool(d.get("handOverlap")))
+        bucket = group["full" if r["quality"] == "usable" else "limited"]
+        for key in FaceDetail.model_fields:
+            if key != "handOverlap" and d.get(key) is not None:
+                bucket.setdefault(key, []).append(d[key])
+    for group in groups.values():
+        for bucket in (group["full"], group["limited"]):
+            for key, values in bucket.items():
+                bucket[key] = dict(
+                    count=len(values),
+                    median=round(median(values), 1),
+                    low=min(values),
+                    high=max(values),
+                )
+    return list(groups.values())
+
+
+def metric(row, key):
+    if key in ("tilt", "mouth", "brow"):
+        return row[key]
+    detail = row.get("detail") or {}
+    if key in ("yaw", "headPitch"):
+        return detail.get("yaw" if key == "yaw" else "pitch")
+    prefix = {"eyeGap": "eye", "browGap": "brow", "lipGap": "corner"}[key]
+    left, right = detail.get(prefix + "L"), detail.get(prefix + "R")
+    return None if left is None or right is None else round(left - right, 1)
+
+
 def summary(d):
     rows = sorted(d.get("observations", {}).values(), key=lambda r: r["time"])
     reasons = {}
@@ -91,6 +168,7 @@ def summary(d):
     result = dict(
         schema="nonverbal.v1",
         sampleCount=len(rows),
+        facialMetrics=face_metrics(rows),
         usable=sum(map(len, groups.values())),
         excluded=reasons,
         tracks=[],
@@ -116,18 +194,33 @@ def summary(d):
             ("tilt", "deg", 7),
             ("mouth", "% IOD", 10),
             ("brow", "% IOD", 5),
+            ("eyeGap", "EAR ×100", 10),
+            ("browGap", "% IOD", 5),
+            ("lipGap", "% IOD", 5),
+            ("yaw", "°", 12),
+            ("headPitch", "°", 10),
         ]:
-            base = median(x[field] for x in items)
-            track["baseline"][field] = round(base, 1)
+            values = [metric(x, field) for x in items]
+            valid = [v for v in values if v is not None]
+            if len(valid) < 10:
+                continue
+            base = median(valid)
+            if field in ("tilt", "brow", "mouth"):
+                track["baseline"][field] = round(base, 1)
+            else:
+                track.setdefault("detailBaseline", {})[field] = round(base, 1)
             candidates = []
             for i in range(2, len(items)):
                 a, b, c = items[i - 2 : i + 1]
                 if max(c["time"] - b["time"], b["time"] - a["time"]) > 450:
                     continue
-                delta = median(x[field] for x in (a, b, c)) - base
+                window = values[i - 2 : i + 1]
+                if None in window:
+                    continue
+                delta = median(window) - base
                 if abs(delta) >= min_change and all(
-                    (x[field] - base) * delta > 0 and abs(x[field] - base) >= min_change
-                    for x in (a, b, c)
+                    (x - base) * delta > 0 and abs(x - base) >= min_change
+                    for x in window
                 ):
                     candidates.append((abs(delta), b["time"], delta))
             if candidates:

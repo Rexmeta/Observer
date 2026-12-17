@@ -38,7 +38,9 @@ def models(check_only=False):
             missing.append(name)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        if name.startswith('public/'):
+        if name == 'public/yunet.onnx':
+            url = 'https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2026may.onnx'
+        elif name.startswith('public/'):
             model = path.stem
             family = model.removesuffix('_lite')
             url = f'https://storage.googleapis.com/mediapipe-models/{family}/{model}/float16/1/{model}.task'

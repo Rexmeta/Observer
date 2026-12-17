@@ -1,3 +1,4 @@
+import { faceNames } from "./FaceMetrics";
 import { OverlayFilter } from "./stabilize";
 import { observe } from "./observation";
 import React, { useEffect, useRef, useState } from "react";
@@ -298,7 +299,14 @@ export function Tracking({
         last = null;
         frames.current = [];
         lastShown = t;
-        set(tr("위치만 추적", "Position only") + " · " + observation.quality);
+        set(
+          (observation.detail &&
+          Object.keys(observation.detail).some((k) => k !== "handOverlap")
+            ? tr("제한 측정", "Limited")
+            : tr("위치만 추적", "Position only")) +
+            " · " +
+            observation.quality,
+        );
         return;
       }
       locked = st.locked;
@@ -328,13 +336,19 @@ export function Tracking({
         t - lastShown < 200
           ? Math.abs(position(f) - position(last)) * 100
           : null;
-      const sample = measure(f, t);
+      const { eyeGap, browGap, lipGap } = monitor.last || {};
+      const sample = { ...measure(f, t), eyeGap, browGap, lipGap };
       if (t !== lastShown) {
         if (t < lastShown || t - lastShown > 300) st.history = [];
         const history = st.history as any[];
         history.push(sample);
         if (history.length > 120) history.shift();
-        st.latest = { face: f, person: f.id, time: t };
+        st.latest = {
+          face: f,
+          person: f.id,
+          time: t,
+          detail: observation.detail,
+        };
         const prev = history.find((p) => t - p.t <= 600);
         if (
           !data.low &&
@@ -360,8 +374,28 @@ export function Tracking({
             .filter((r: any) => r[2] && r[1])
             .map((r: any) => r[1])
             .sort((a: number, b: number) => a - b);
+          const prior = history.at(-2);
+          const changed = (["eyeGap", "browGap", "lipGap"] as const).find(
+            (key) => {
+              const now = sample[key];
+              const limit = key === "eyeGap" ? 10 : 5;
+              if (
+                now == null ||
+                prior?.[key] == null ||
+                prev[key] == null ||
+                t - prior.t > 250
+              )
+                return false;
+              const diff = now - prev[key];
+              return (
+                Math.abs(diff) >= limit &&
+                (prior[key] - prev[key]) * Math.sign(diff) >= limit
+              );
+            },
+          );
           const kind =
-            Math.abs(sample.tilt - prev.tilt) > 7
+            changed ||
+            (Math.abs(sample.tilt - prev.tilt) > 7
               ? "tilt"
               : sample.brow - prev.brow > 5
                 ? "brow"
@@ -376,10 +410,11 @@ export function Tracking({
                     : hz.length >= 15 &&
                         audio.at(-1)?.[1] > hz[Math.floor(hz.length / 2)] * 1.35
                       ? "pitch"
-                      : "";
+                      : "");
           if (kind) {
             const id = capture(kind, false);
             const names: Record<string, string> = {
+              ...faceNames,
               tilt: tr("눈 연결선 기울기", "Eye line"),
               brow: tr("눈썹 높이", "Brow height"),
               mouth: tr("입술 간격", "Lip opening"),
@@ -399,7 +434,13 @@ export function Tracking({
                 : " Δ " +
                   (delta > 0 ? "+" : "") +
                   delta.toFixed(1) +
-                  (kind === "tilt" ? "°" : kind === "pitch" ? " Hz" : "% IOD"));
+                  (kind === "tilt"
+                    ? "°"
+                    : kind === "pitch"
+                      ? " Hz"
+                      : kind === "eyeGap"
+                        ? " EAR ×100"
+                        : "% IOD"));
             notify({
               id,
               time: t,
@@ -536,7 +577,7 @@ export function Tracking({
       const found = cache.current[t];
       if (
         found &&
-        found.version === 3 &&
+        found.version === 4 &&
         found.body === body &&
         found.hands === hands
       ) {

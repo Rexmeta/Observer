@@ -43,6 +43,12 @@ def build_report(d, request):
             groups.append(dict(quality=quality, startMs=i * 200))
         groups[-1]["endMs"] = min((i + 1) * 200, duration)
     result = summary(dict(d, observations=store))
+    if request.mode == "saved":
+        result["eyeDips"] = [
+            row
+            for row in d.get("signals", [])
+            if row["kind"] == "eyeDip" and row.get("duration")
+        ]
     by_track = defaultdict(list)
     for sample in store.values():
         if sample["quality"] == "usable":

@@ -6,6 +6,7 @@ while read -r digest file; do
  if [[ -f "$file" ]] && echo "$digest  $file" | sha256sum --check --status;then continue;fi
  if [[ ${1:-} == --check ]]; then echo "Missing or invalid: $file";exit 1;fi
  case "$file" in
+ public/yunet.onnx) url="https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2026may.onnx";;
  public/*) m=$(basename "$file" .task); url="https://storage.googleapis.com/mediapipe-models/${m%_lite}/$m/float16/1/$m.task";;
  models/*) url="https://huggingface.co/Systran/faster-whisper-tiny/resolve/main/${file#models/}";;
  esac

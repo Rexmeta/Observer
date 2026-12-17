@@ -105,6 +105,26 @@ export function reading(kind: string, s: any) {
       "여러 발화가 겹쳐 특정 발화와의 연결을 보류합니다.",
       "Overlapping transcripts prevent attribution.",
     );
+  if (kind === "eyeGap")
+    return t(
+      "좌우 눈 열림 차이가 달라졌습니다. 눈꺼풀 움직임과 안경 반사·가림을 대조하세요.",
+      "Check eyelid motion, reflections and occlusion.",
+    );
+  if (kind === "lipGap" || kind === "browGap")
+    return t(
+      "좌우 높이 차이가 달라졌습니다. 발음과 고개 회전의 영향도 확인하세요.",
+      "Compare the difference with articulation and head rotation.",
+    );
+  if (kind === "yaw" || kind === "headPitch")
+    return s?.afterQuestion
+      ? t(
+          "질문 직후 머리 방향이 바뀌었습니다. 실제 대화 상대의 위치를 확인하세요.",
+          "Head orientation changed after a question. Check the positions of the speakers.",
+        )
+      : t(
+          "머리 방향이 바뀌었습니다. 화면 구도도 확인하세요. 시선이나 집중도를 뜻하지 않습니다.",
+          "Check framing. Head orientation does not establish gaze or attention.",
+        );
   if (!s?.cues) return "";
   const c = s.cues;
   if (c.reported || c.conditional || c.negated)
@@ -167,6 +187,15 @@ export function reading(kind: string, s: any) {
   return "";
 }
 export function contextual(kind: string, delta: number, s: any) {
+  if (
+    kind.endsWith("Gap") &&
+    Number.isFinite(delta) &&
+    Math.abs(delta) < (kind === "eyeGap" ? 10 : 5)
+  )
+    return t(
+      "비교 구간 대비 뚜렷한 좌우차 변화가 없습니다.",
+      "No marked change in the left–right difference.",
+    );
   const base = meaning(kind, delta, !!s?.cues);
   if (s?.status === "missing")
     return t(

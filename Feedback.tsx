@@ -1,3 +1,4 @@
+import { faceNames, FaceSummary } from "./FaceMetrics";
 import { Evidence } from "./Evidence";
 import { contextual, cueLabel, meaning } from "./meaning";
 import React from "react";
@@ -12,8 +13,10 @@ export function Feedback({ data, seek }: any) {
   const labels: Record<string, string> = {
     tilt: t("눈 연결선 각도", "Eye line"),
     mouth: t("입술 간격", "Lip opening"),
+    ...faceNames,
     brow: t("눈썹 높이", "Brow height"),
     hand: t("손 검출", "Hand detected"),
+    partial: t("일부 가림·경계", "Partial"),
     small: t("작은 얼굴", "Small face"),
     side: t("측면", "Side view"),
     motion: t("화면 이동", "Motion"),
@@ -34,6 +37,30 @@ export function Feedback({ data, seek }: any) {
           .map(([k, n]) => labels[k] + " " + n)
           .join(" · ")}
       </p>
+      <FaceSummary groups={data.facialMetrics} />
+      {data.eyeDips?.length > 0 && (
+        <section>
+          <h3>{t("양쪽 눈 열림 감소·복귀", "Bilateral eye dips")}</h3>
+          <p>
+            {t(
+              "고속 표본에서 찾은 깜빡임 후보입니다. 최근 관찰 기록에 남은 장면만 표시합니다. 원본에서 가림 여부를 확인하세요.",
+              "Possible blinks from high-rate sampling. Only retained events are shown. Check for occlusions.",
+            )}
+          </p>
+          {data.eyeDips.map((x: any) => (
+            <p key={x.track + "-" + x.time}>
+              {seek ? (
+                <button onClick={() => seek(Math.max(0, x.time - 500))}>
+                  ▶ {clock(x.time)}
+                </button>
+              ) : (
+                clock(x.time)
+              )}{" "}
+              P{x.track} · {x.duration} ms · {x.base} → {x.value} EAR ×100
+            </p>
+          ))}
+        </section>
+      )}
       {data.tracks.map((p: any) => (
         <section key={p.track}>
           <b>

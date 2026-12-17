@@ -1,3 +1,4 @@
+import { faceNames } from "./FaceMetrics";
 import React, { useState, useEffect, useRef } from "react";
 import { api, clock, tr as t, download } from "./shared";
 import { cueLabel } from "./meaning";
@@ -10,6 +11,7 @@ const reasons: Record<string, string> = {
   side: t("측면", "Profile"),
   motion: t("화면 이동", "Motion"),
   box: t("위치만 검출", "Position only"),
+  partial: t("일부 가림·경계", "Partial"),
   small: t("작은 얼굴", "Small face"),
   dark: t("저조도", "Dark"),
   multiple: t("여러 얼굴", "Multiple faces"),
@@ -24,6 +26,7 @@ function Findings({ data, seek }: any) {
   const names: Record<string, string> = {
     tilt: t("눈 연결선 기울기", "Eye line"),
     mouth: t("입술 간격", "Lip opening"),
+    ...faceNames,
     brow: t("눈썹 높이", "Brow height"),
     hand: t("손 검출", "Hand detected"),
   };
@@ -63,7 +66,7 @@ function Findings({ data, seek }: any) {
             : t("중앙값 대비 ", "vs. median ") +
               (e.delta > 0 ? "+" : "") +
               e.delta +
-              (e.kind === "tilt" ? "°" : "% IOD")}
+              (e.unit === "deg" ? "°" : " " + e.unit)}
           {cueLabel(e.speech) && <b> · {cueLabel(e.speech)}</b>}{" "}
           {(!e.speech || e.speech.status === "aligned") &&
             e.context.length > 0 && <span>　“{e.context[0].text}”</span>}
@@ -232,7 +235,14 @@ export function ResultReport({ d, save, close, seek }: any) {
                       ).toString()) + "%",
                 ],
                 [t("유효 표본", "Usable"), nv.usable + " / " + nv.sampleCount],
-                [t("추적 구간", "Tracks"), nv.tracks.length],
+                [
+                  t("추적 구간", "Tracks"),
+                  new Set(
+                    [...nv.tracks, ...(nv.facialMetrics || [])].map(
+                      (x: any) => x.track,
+                    ),
+                  ).size,
+                ],
                 [t("대표 변화·검출", "Highlights"), events],
               ].map(([k, v]) => (
                 <div key={k}>
@@ -242,20 +252,26 @@ export function ResultReport({ d, save, close, seek }: any) {
               ))}
             </div>
             <p>
-              {!nv.usable
+              {!nv.usable &&
+              nv.facialMetrics?.some((g: any) => Object.keys(g.limited).length)
                 ? t(
-                    "측정 가능한 얼굴 표본이 없습니다. 구도와 조명을 확인하세요.",
-                    "No usable face samples. Check lighting and framing.",
+                    "제한 측정만 가능합니다. 부위별 표에서 참고값을 확인하세요.",
+                    "Only limited measurements available. See the facial measurements table.",
                   )
-                : !events
+                : !nv.usable
                   ? t(
-                      "표본이 부족하거나 표시 기준을 충족한 변화가 없습니다.",
-                      "Insufficient samples or no qualifying changes.",
+                      "측정 가능한 얼굴 표본이 없습니다. 구도와 조명을 확인하세요.",
+                      "No usable face samples. Check lighting and framing.",
                     )
-                  : t(
-                      "아래의 대표 장면과 전사를 비교해 변화가 나타난 맥락을 확인하세요.",
-                      "Review the highlighted moments in context.",
-                    )}
+                  : !events
+                    ? t(
+                        "표본이 부족하거나 표시 기준을 충족한 변화가 없습니다.",
+                        "Insufficient samples or no qualifying changes.",
+                      )
+                    : t(
+                        "아래의 대표 장면과 전사를 비교해 변화가 나타난 맥락을 확인하세요.",
+                        "Review the highlighted moments in context.",
+                      )}
             </p>
             <Findings data={nv} seek={d.ready ? seek : undefined} />
             {report.flags?.includes("no audio") && (

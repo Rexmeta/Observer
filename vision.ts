@@ -56,9 +56,21 @@ self.onmessage = async ({
     face ??= await FaceLandmarker.createFromOptions(files, {
       ...opts("face_landmarker"),
       numFaces: 5,
+      outputFacialTransformationMatrixes: true,
     });
-    const scan = (input: ImageBitmap | OffscreenCanvas) =>
-      face.detect(input).faceLandmarks.map((points) => {
+    const scan = (input: ImageBitmap | OffscreenCanvas) => {
+      const out = face.detect(input);
+      return out.faceLandmarks.map((points, i) => {
+        const m = out.facialTransformationMatrixes[i]?.data;
+        const degrees = (r: number) => Math.round((r * 1800) / Math.PI) / 10;
+        const pose =
+          m?.length === 16
+            ? [
+                degrees(Math.atan2(-m[2], Math.hypot(m[0], m[1]))),
+                degrees(Math.atan2(m[6], m[10])),
+                degrees(Math.atan2(m[1], m[0])),
+              ]
+            : undefined;
         const xs = points.map((p) => p.x),
           ys = points.map((p) => p.y);
         return {
@@ -68,6 +80,11 @@ self.onmessage = async ({
             Math.max(...xs),
             Math.max(...ys),
           ],
+          pose,
+          eyes: [
+            [33, 160, 158, 133, 153, 144],
+            [362, 385, 387, 263, 373, 380],
+          ].map((row) => row.map((j) => xy(points[j]))),
           lips: [
             61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314,
             17, 84, 181, 91, 146,
@@ -79,6 +96,7 @@ self.onmessage = async ({
           pts: [468, 473, 61, 291, 13, 14, 1].map((i) => xy(points[i])),
         };
       });
+    };
     const faces: any[] = scan(bitmap);
     let degraded = false;
     try {
@@ -144,7 +162,7 @@ self.onmessage = async ({
         time,
         faces,
         degraded,
-        version: 3,
+        version: 4,
         shoulder,
         lines,
         generation,

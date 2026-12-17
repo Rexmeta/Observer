@@ -1,3 +1,4 @@
+import { faceNames, FaceReadout } from "./FaceMetrics";
 import { CutEvidence } from "./Evidence";
 import { contextual, speechAt, cueLabel } from "./meaning";
 import React, { useRef, useState, useEffect } from "react";
@@ -19,6 +20,9 @@ export function measure(f: any, time: number) {
   };
 }
 const titles: Record<string, string> = {
+  eyeGap: faceNames.eyeGap,
+  browGap: faceNames.browGap,
+  lipGap: faceNames.lipGap,
   mouth: t("입술 벌어짐", "Lip opening"),
   brow: t("눈썹 높이", "Brow height"),
   tilt: t("눈 연결선 기울기", "Eye line tilt"),
@@ -76,7 +80,13 @@ export function CutView({
         W = v.videoWidth,
         H = v.videoHeight;
       const points =
-        mode === "tilt" ? [l, r] : mode === "brow" ? f.brows.flat() : f.lips;
+        mode === "eyeGap"
+          ? f.eyes.flat()
+          : mode === "tilt"
+            ? [l, r]
+            : mode === "brow" || mode === "browGap"
+              ? f.brows.flat()
+              : f.lips;
       const xs = points.map((p: number[]) => p[0] * W),
         ys = points.map((p: number[]) => p[1] * H);
       const width = Math.min(
@@ -154,7 +164,13 @@ export function CutView({
         c.setLineDash([]);
         draw([l, r], "#74dad3");
         tag(r, measure(f, cut.time).tilt.toFixed(1) + "°", "#74dad3");
-      } else if (mode === "brow") {
+      } else if (mode === "eyeGap") {
+        f.eyes.forEach((points: number[][], j: number) => {
+          const color = j ? "#74dad3" : "#ceff78";
+          draw([...points, points[0]], color);
+          tag(points[j ? 3 : 0], j ? "R" : "L", color);
+        });
+      } else if (mode === "brow" || mode === "browGap") {
         for (const row of f.brows) draw(row, "#ceff78");
         tag(f.brows[0][2], "BROW", "#ceff78");
       } else {
@@ -187,14 +203,18 @@ export function CutView({
           r[mode === "pitch" ? 1 : 0],
         ])
         .filter((r: any) => r[1] != null)
-    : cut.history.map((p: any) => [p.t, p[mode]]);
+    : cut.history
+        .filter((p: any) => Number.isFinite(p[mode]))
+        .map((p: any) => [p.t, p[mode]]);
   const unit = audio
     ? mode === "pitch"
       ? " Hz"
       : " dBFS"
     : mode === "tilt"
       ? "°"
-      : "% IOD";
+      : mode === "eyeGap"
+        ? " EAR ×100"
+        : "% IOD";
   const values = series.map((p) => p[1]),
     lo = Math.min(0, ...values),
     hi = Math.max(0, ...values),
@@ -283,11 +303,13 @@ export function CutView({
                 ? mode === "pitch"
                   ? "VOICE PITCH"
                   : "AUDIO LEVEL"
-                : mode === "tilt"
-                  ? "EYE LINE"
-                  : mode === "mouth"
-                    ? "LIP OPENING"
-                    : "BROW HEIGHT"}
+                : mode.endsWith("Gap")
+                  ? "LEFT − RIGHT"
+                  : mode === "tilt"
+                    ? "EYE LINE"
+                    : mode === "mouth"
+                      ? "LIP OPENING"
+                      : "BROW HEIGHT"}
               　{unit}
             </label>
             {series.length < 2 && (
@@ -356,6 +378,13 @@ export function CutView({
               )}
             </p>
           </div>
+          {cut.detail && (
+            <FaceReadout
+              detail={cut.detail}
+              track={cut.person}
+              limited={false}
+            />
+          )}
           <CutEvidence sid={session.id} time={cut.time} />
           <div className="metric" style={{ color }}>
             {value == null ? "—" : value.toFixed(1) + unit}
@@ -363,12 +392,14 @@ export function CutView({
           <small>
             {audio
               ? t("혼합 음성 · 화자 확인 필요", "Mixed audio · verify speaker")
-              : mode === "tilt"
-                ? t("눈 연결선과 수평선 사이 각도", "Eye line vs. horizontal")
-                : t(
-                    "눈 사이 거리를 100으로 환산한 값",
-                    "Relative to eye separation",
-                  )}
+              : mode.endsWith("Gap")
+                ? t("원본 왼쪽 값 − 오른쪽 값", "Source left minus right")
+                : mode === "tilt"
+                  ? t("눈 연결선과 수평선 사이 각도", "Eye line vs. horizontal")
+                  : t(
+                      "눈 사이 거리를 100으로 환산한 값",
+                      "Relative to eye separation",
+                    )}
           </small>
           <div className="wide">
             <video
@@ -383,7 +414,11 @@ export function CutView({
           <div className="modes">
             {Object.keys(titles)
               .filter(
-                (k) => k === cut.kind || ["mouth", "tilt", "brow"].includes(k),
+                (k) =>
+                  k === cut.kind ||
+                  ["mouth", "tilt", "brow"].includes(k) ||
+                  (k.endsWith("Gap") &&
+                    Number.isFinite(cut.history.at(-1)?.[k])),
               )
               .map((k) => (
                 <button

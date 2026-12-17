@@ -1344,3 +1344,43 @@ button:disabled {
     color: inherit;
   }
 }
+.faceReadout {
+  margin: 0 0.9em 0.6em;
+  padding: 0.5em 0;
+  border-top: 1px solid #405557;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.faceReadout > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35em;
+  line-height: 1.6;
+}
+.faceReadout b,
+.faceSummary caption {
+  color: var(--mint);
+}
+.faceSummary table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  break-inside: avoid;
+  font-variant-numeric: tabular-nums;
+}
+.faceSummary th,
+.faceSummary td,
+.faceSummary caption {
+  text-align: left;
+  padding: 0.55em;
+  border-bottom: 1px solid #506566;
+}
+.faceSummary small {
+  display: block;
+  line-height: 1.5;
+}
+@media print {
+  .faceSummary caption {
+    color: inherit;
+  }
+}

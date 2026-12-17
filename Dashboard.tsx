@@ -1,3 +1,4 @@
+import { faceNames, FaceReadout } from "./FaceMetrics";
 import React, { useEffect, useState, useMemo } from "react";
 import { Activity, ChevronDown, ChevronUp, List, Download } from "lucide-react";
 import { clock, tr as t, download } from "./shared";
@@ -5,7 +6,9 @@ import { speechAt, cueLabel, reading } from "./meaning";
 import type { Monitor } from "./signals";
 
 const names: Record<string, string> = {
+  ...faceNames,
   brow: t("눈썹 높이", "Brow height"),
+  eyeDip: t("양쪽 눈 열림 감소·복귀", "Bilateral eye dip and return"),
   brief: t("짧은 눈썹 변화", "Brief brow motion"),
   mouth: t("입술 간격", "Lip opening"),
   tilt: t("눈 연결선", "Eye line"),
@@ -20,7 +23,13 @@ const names: Record<string, string> = {
   emotion: t("감정 표현", "Emotion language"),
 };
 const units: Record<string, string> = {
+  yaw: "°",
+  headPitch: "°",
+  eyeGap: " EAR ×100",
+  browGap: "% IOD",
+  lipGap: "% IOD",
   brow: "% IOD",
+  eyeDip: " EAR ×100",
   brief: "% IOD",
   mouth: "% IOD",
   shoulder: "°",
@@ -34,10 +43,11 @@ const reasons: Record<string, string> = {
   box: t("위치만", "Box only"),
   noFace: t("얼굴 없음", "No face"),
   multiple: t("대상 선택", "Select face"),
+  partial: t("일부 가림·경계", "Partial"),
   small: t("작은 얼굴", "Small face"),
   side: t("측면", "Profile"),
 };
-function explain(x: any) {
+function explain(x: any, s: any) {
   if (x.kind === "unassigned")
     return t(
       "두 발화의 화자와 전사 정확도를 먼저 확인하세요.",
@@ -68,6 +78,12 @@ function explain(x: any) {
       "혼합 음성 · 화자 전환과 주변 소리를 확인하세요.",
       "Mixed audio · check speaker changes and background noise.",
     );
+  if (x.kind === "eyeDip")
+    return t(
+      "깜빡임 후보 · 원본에서 가림과 추적 오류를 확인하세요.",
+      "Possible blink. Check occlusion and tracking errors.",
+    );
+  if (faceNames[x.kind]) return reading(x.kind, s);
   if (x.kind === "brief")
     return t(
       "움직임이 돌아왔습니다. 인식 오차일 수도 있습니다.",
@@ -225,12 +241,13 @@ export function Dashboard({
         )}
         {cueLabel(s) && (
           <p className="speechCue">
-            <b>{cueLabel(s)}</b> {reading(x.kind, s)}{" "}
+            <b>{cueLabel(s)}</b>{" "}
+            {x.kind !== "eyeDip" && !faceNames[x.kind] && reading(x.kind, s)}{" "}
             {t("화자 대조 필요", "Verify speaker")}
           </p>
         )}
         <p>
-          {t("확인", "Check")} · {explain(x)}
+          {t("확인", "Check")} · {explain(x, s)}
         </p>
       </div>
     );
@@ -342,6 +359,9 @@ export function Dashboard({
                 </b>
               </div>
             </div>
+            {fresh && p?.detail && Object.keys(p.detail).length > 0 && (
+              <FaceReadout track={p.track} detail={p.detail} limited={!face} />
+            )}
             <div className="hudBar">
               {rows
                 .slice(Math.max(0, index - 35), index + 1)
@@ -373,8 +393,8 @@ export function Dashboard({
             ) : (
               <p>
                 {t(
-                  "변화 관찰 중 · 얼굴 수치는 눈 사이 거리 대비 %",
-                  "Observing · facial values in % eye distance",
+                  "변화 관찰 중 · IOD는 두 눈 사이 거리입니다.",
+                  "Observing · IOD means eye separation",
                 )}
               </p>
             )}

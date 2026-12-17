@@ -37,6 +37,23 @@ with sync_playwright() as p:
         assert data["nonverbal"]["sampleCount"] == data["expected"] > 0
         if not url:
             assert data["nonverbal"]["usable"] >= 10
+            if os.getenv("CHECK_FACE"):
+                full = data["nonverbal"]["facialMetrics"][0]["full"]
+                assert all(
+                    full[k]["count"] >= 10
+                    for k in (
+                        "eyeL",
+                        "eyeR",
+                        "browL",
+                        "browR",
+                        "cornerL",
+                        "cornerR",
+                        "yaw",
+                        "pitch",
+                        "roll",
+                    )
+                )
+                expect(page.locator(".faceSummary")).to_contain_text("Yaw")
         assert len(page.pdf(format="A4")) > 10000
         if os.getenv("CAPTURE") and not url:
             page.locator(".movementRanges").first.wait_for()
