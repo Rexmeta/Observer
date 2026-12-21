@@ -674,6 +674,12 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
           work.connect(ctx.destination);
           work.port.onmessage = ({ data }) => {
             if (!active || timer) return;
+            // The worklet can start after recording and the first video frame.
+            if (!count)
+              count = Math.max(
+                0,
+                Math.round(performance.now() - started) - 200,
+              );
             count += 200;
             audioDuration = count;
             A(count);
@@ -1070,6 +1076,8 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         )}
         <Voice {...{ rows, index, words, at }} />
         <Tracking
+          seek={seek}
+          quote={current?.text}
           {...{ video, at, mirror, body, hands, live, visible }}
           notify={notify}
           monitor={monitor}
@@ -1105,6 +1113,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
       />
       {tab === "result" ? (
         <ResultReport
+          rows={rows}
           d={d}
           close={() => T("")}
           save={(lastResult: any) =>

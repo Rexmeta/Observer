@@ -3,6 +3,8 @@ import { tr as t } from "./shared";
 import type { Detail } from "./observation";
 
 export const faceNames: Record<string, string> = {
+  irisX: t("홍채 수평 이동", "Horizontal iris shift"),
+  irisY: t("홍채 수직 이동", "Vertical iris shift"),
   yaw: t("머리 좌우 회전", "Head yaw"),
   headPitch: t("머리 상하 회전", "Head pitch"),
   eyeGap: t("눈 열림 좌우차", "Eye opening L−R"),
@@ -121,6 +123,18 @@ export function FaceSummary({ groups }: any) {
                         <td>{cell(key + "R")}</td>
                       </tr>
                     ))}
+                  {["irisX", "irisY"].map(
+                    (key) =>
+                      data[key] && (
+                        <tr key={key}>
+                          <th>
+                            {faceNames[key]}
+                            <small>{t("눈 폭 대비 %", "% eye width")}</small>
+                          </th>
+                          <td colSpan={2}>{cell(key)}</td>
+                        </tr>
+                      ),
+                  )}
                   {axes
                     .filter(([k]) => data[k])
                     .map(([key, name]) => (

@@ -38,6 +38,47 @@ export function Feedback({ data, seek }: any) {
           .join(" · ")}
       </p>
       <FaceSummary groups={data.facialMetrics} />
+      {data.mouthAudio?.length > 0 && (
+        <section className="mouthAudio">
+          <h3>{t("입 움직임과 혼합 음성", "Mouth motion and mixed audio")}</h3>
+          {data.mouthAudio.map((g: any) => (
+            <div key={g.track}>
+              <b>
+                P{g.track} · {t("비교 가능", "Comparable")} {g.pairs}　
+                {t("음성 정보 부족", "Audio unavailable")} {g.unknown}
+              </b>
+              {g.pairs > 0 && (
+                <p>
+                  {t("입 벌림 변화", "Opening change")} {g.movement}　
+                  {t("음성 감지", "Speech")} {g.voice}　{t("동시 관찰", "Both")}{" "}
+                  {g.both}
+                </p>
+              )}
+              {g.examples.map((x: any) => (
+                <p key={x.time}>
+                  {seek ? (
+                    <button onClick={() => seek(Math.max(0, x.time - 500))}>
+                      ▶ {clock(x.time)}
+                    </button>
+                  ) : (
+                    clock(x.time)
+                  )}
+                  　Δ {x.delta} % IOD ·{" "}
+                  {x.voice
+                    ? t("음성 감지", "Speech detected")
+                    : t("음성 미검출", "Speech not detected")}
+                </p>
+              ))}
+            </div>
+          ))}
+          <small>
+            {t(
+              "같은 인물의 인접 표본에서 입술 간격이 눈 사이 거리의 5% 이상 변한 경우와 혼합 음성 감지를 비교합니다. 수치는 표본 쌍의 개수입니다. 화자나 발언 내용을 확인하려면 원본을 검토하세요.",
+              "Counts compare adjacent samples with lip opening changes of at least 5% of eye separation against mixed audio. Review the source to verify the speaker and words.",
+            )}
+          </small>
+        </section>
+      )}
       {data.eyeDips?.length > 0 && (
         <section>
           <h3>{t("양쪽 눈 열림 감소·복귀", "Bilateral eye dips")}</h3>

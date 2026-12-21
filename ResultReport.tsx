@@ -83,7 +83,7 @@ function Findings({ data, seek }: any) {
     </section>
   );
 }
-export function ResultReport({ d, save, close, seek }: any) {
+export function ResultReport({ d, save, close, seek, rows }: any) {
   const [report, set] = useState(d.lastResult),
     [busy, run] = useState(false),
     [pct, progress] = useState(0),
@@ -98,7 +98,7 @@ export function ResultReport({ d, save, close, seek }: any) {
     warn("");
     try {
       const data =
-        mode === "full" ? await scan(d, controller.signal, progress) : {};
+        mode === "full" ? await scan(d, controller.signal, progress, rows) : {};
       controller.signal.throwIfAborted();
       const result = await api(d.id + "/result", { mode, ...data });
       set(result);

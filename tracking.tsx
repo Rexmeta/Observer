@@ -1,6 +1,7 @@
+import { Scope, type ScopeHandle } from "./Scope";
 import { faceNames } from "./FaceMetrics";
 import { OverlayFilter } from "./stabilize";
-import { observe } from "./observation";
+import { observe, voiceAt, liveSound } from "./observation";
 import React, { useEffect, useRef, useState } from "react";
 import { api, tr, clock } from "./shared";
 import { CutView, measure } from "./cuts";
@@ -59,6 +60,8 @@ function position(f: any) {
 }
 export function Tracking({
   video,
+  seek,
+  quote,
   at,
   session,
   mirror,
@@ -77,6 +80,8 @@ export function Tracking({
   open,
   view,
 }: any) {
+  const [inspect, inspectMode] = useState(false);
+  const scope = useRef<ScopeHandle>(null);
   const overlay = useRef<HTMLCanvasElement>(null),
     eyes = useRef<HTMLCanvasElement>(null),
     mouth = useRef<HTMLCanvasElement>(null);
@@ -98,6 +103,15 @@ export function Tracking({
   const controls = useRef<any>({});
   const refs = useRef<any>({});
   refs.current = { rows, words: session.words, cuts, zoom, audioEnd };
+  useEffect(() => {
+    if (!live || !audioEnd) return;
+    // Worklet batches can arrive after the associated video frame.
+    for (const row of observationBuffer.current.values()) {
+      if (row.voice == null && row.time <= audioEnd)
+        row.voice = liveSound(rows, audioEnd, row.time).voice;
+    }
+    scope.current?.audio(rows, audioEnd);
+  }, [live, rows, audioEnd]);
   function capture(kind: string, manual: boolean) {
     const st = state.current,
       item = st.latest;
@@ -288,8 +302,21 @@ export function Tracking({
         c.fillStyle = "#081518";
         c.fillText("P" + p.id, left + 5, Math.max(1, top - 23) + 15);
       }
-      monitor.frame({ ...observation, shoulder: data.shoulder });
-      observationBuffer.current.set(Math.floor(t / 200), observation);
+      const sound = refs.current.rows;
+      const index = Math.floor(t / 20);
+      const { db, voice } = live
+        ? liveSound(sound, refs.current.audioEnd, t)
+        : { db: sound[index]?.[0], voice: voiceAt(sound, index) };
+      const measured = { ...observation, voice };
+      scope.current?.frame(
+        { ...measured, shoulder: data.shoulder, db },
+        f,
+        source,
+        W,
+        H,
+      );
+      monitor.frame({ ...measured, shoulder: data.shoulder });
+      observationBuffer.current.set(Math.floor(t / 200), measured);
       if (data.degraded) onFlag("secondary detector unavailable");
       if (f && observation.quality !== "usable") {
         corners(c, rect(f.box), lime, 12);
@@ -460,6 +487,20 @@ export function Tracking({
         [a, b, l, r, u, d] = markers.map(point);
       corners(c, box, lime, Math.min(28, (box[2] - box[0]) * 0.13));
       line(c, mint, a, b);
+      const gaze = observation.detail;
+      if (scope.current && gaze?.irisX != null && gaze.irisY != null) {
+        // Parallel components indicate relative iris position, never a fixation point.
+        const scale = Math.min(w, h) * 0.006;
+        for (const origin of [a, b]) {
+          const target = [
+            origin[0] + gaze.irisX * scale * (mirror ? -1 : 1),
+            origin[1] + gaze.irisY * scale,
+          ];
+          line(c, "#79c6ff", origin, [target[0], origin[1]]);
+          line(c, "#ffb577", [target[0], origin[1]], target);
+          dot(c, target);
+        }
+      }
       dot(c, a);
       dot(c, b);
       const angle =
@@ -495,6 +536,10 @@ export function Tracking({
       }
       label(a[0] > b[0] === w - box[2] > box[0] ? a : b, mint, deg, -37);
       label(m, peach, "MOUTH", 34);
+      if (scope.current) {
+        frames.current = [];
+        return;
+      }
       const snaps = [eyes.current!, mouth.current!].map((el, i) => {
         const { c, w, h } = setup(el),
           [p, q] = i ? [l, r] : [a, b],
@@ -607,6 +652,7 @@ export function Tracking({
       raf = v.requestVideoFrameCallback(loop);
     }
     function reset() {
+      scope.current?.clear();
       monitor.reset();
       notify(null);
       generation++;
@@ -637,6 +683,7 @@ export function Tracking({
       }
     }
     controls.current = {
+      redraw: () => tick(current >= 0 ? current : time.current),
       choose: (id: number) => {
         if (!st.tracks.some((p: any) => p.id === id)) return;
         notify(null);
@@ -677,11 +724,22 @@ export function Tracking({
       v.removeEventListener("seeked", redraw);
     };
   }, [mirror, body, hands, visible, session.ready, live]);
+  useEffect(() => {
+    if (!inspect && visible) controls.current.redraw?.();
+  }, [inspect]);
   return (
     <>
       <canvas className="overlay" ref={overlay} hidden={!visible} />
       {visible && (
         <div className="focusbar">
+          {(session.ready || live) && (
+            <button
+              aria-pressed={inspect}
+              onClick={() => inspectMode(!inspect)}
+            >
+              {tr("정밀 관찰", "Detail view")}
+            </button>
+          )}
           {people.length > 1 && !focus && (
             <span>{tr("얼굴 선택", "Select face")}</span>
           )}
@@ -719,6 +777,22 @@ export function Tracking({
             </>
           )}
         </div>
+      )}
+      {visible && inspect && (session.ready || live) && (
+        <Scope
+          ref={scope}
+          quote={quote}
+          redraw={() => controls.current.redraw?.()}
+          close={() => inspectMode(false)}
+          seek={
+            !live && session.ready
+              ? (ms) => {
+                  video.current.pause();
+                  seek(ms);
+                }
+              : undefined
+          }
+        />
       )}
       {open && (
         <CutView

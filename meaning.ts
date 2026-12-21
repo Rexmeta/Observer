@@ -105,6 +105,11 @@ export function reading(kind: string, s: any) {
       "여러 발화가 겹쳐 특정 발화와의 연결을 보류합니다.",
       "Overlapping transcripts prevent attribution.",
     );
+  if (kind === "irisX" || kind === "irisY")
+    return t(
+      "두 눈의 홍채 상대 위치가 달라졌습니다. 머리 회전과 눈꺼풀 움직임을 함께 확인하세요. 응시 대상은 알 수 없습니다.",
+      "Relative iris position changed. Check head and eyelid motion. The gaze target is unknown.",
+    );
   if (kind === "eyeGap")
     return t(
       "좌우 눈 열림 차이가 달라졌습니다. 눈꺼풀 움직임과 안경 반사·가림을 대조하세요.",

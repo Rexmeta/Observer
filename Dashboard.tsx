@@ -23,6 +23,8 @@ const names: Record<string, string> = {
   emotion: t("감정 표현", "Emotion language"),
 };
 const units: Record<string, string> = {
+  irisX: t("% 눈 폭", "% eye width"),
+  irisY: t("% 눈 폭", "% eye width"),
   yaw: "°",
   headPitch: "°",
   eyeGap: " EAR ×100",

@@ -9,6 +9,19 @@ root = Path(os.getenv("OBSERVER_DATA", "data")).resolve()
 root.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
+def fill_voice(data, rows, offset):
+    """Complete delayed live observations from recorded audio on the media clock."""
+    if data.get("approved") or data.get("externalObservations"):
+        return
+    for row in data.get("observations", {}).values():
+        index = (row["time"] - offset) // 20
+        if row.get("voice") is not None or not 4 <= index < len(rows):
+            continue
+        window = rows[index - 4 : index + 1]
+        if not any(r[3] for r in window):
+            row["voice"] = sum(bool(r[2]) for r in window) >= 3
+
+
 def uid():
     return uuid.uuid4().hex
 
@@ -412,6 +425,9 @@ def process(sid, j, stop):
                 (f / "tmp.json").replace(part)
             else:
                 rows = json.loads(part.read_text())
+            if d.get("observations"):
+                with edit(sid) as data:
+                    fill_voice(data, rows, offset)
             if any(r[3] for r in rows):
                 flags.append("clipping")
             if any(r[2] for r in rows) and not (f / str(offset)).exists():

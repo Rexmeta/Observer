@@ -1,10 +1,11 @@
-import { observe } from "./observation";
+import { observe, voiceAt } from "./observation";
 
 // Decode at fixed presentation times without moving the review playhead.
 export async function scan(
   d: any,
   signal: AbortSignal,
   progress: (percent: number) => void,
+  rows: any[] = [],
 ) {
   const video = document.createElement("video");
   const worker = new Worker(new URL("./vision.ts", import.meta.url), {
@@ -72,15 +73,16 @@ export async function scan(
           track++;
       }
       prev = face?.box;
-      samples.push(
-        observe(
+      samples.push({
+        ...observe(
           frame,
           face,
           video.videoWidth,
           video.videoHeight,
           face ? track : 0,
         ),
-      );
+        voice: voiceAt(rows, Math.floor(time / 20)),
+      });
       progress(
         Math.floor((samples.length / Math.ceil(d.duration / 200)) * 100),
       );

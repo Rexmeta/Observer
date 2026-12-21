@@ -4,6 +4,8 @@ export type Signal = {
   time: number;
   track: number;
   kind:
+    | "irisX"
+    | "irisY"
     | "eyeDip"
     | "yaw"
     | "headPitch"
@@ -27,6 +29,8 @@ type Point = {
   track: number;
   quality: string;
   detail?: Detail;
+  irisX?: number;
+  irisY?: number;
   eyeGap?: number;
   browGap?: number;
   lipGap?: number;
@@ -144,6 +148,8 @@ export class Monitor {
         a == null || b == null ? undefined : round(a - b);
       p = {
         ...p,
+        irisX: d.irisX,
+        irisY: d.irisY,
         yaw: d.yaw,
         headPitch: d.pitch,
         eyeGap: gap(d.eyeL, d.eyeR),
@@ -165,6 +171,8 @@ export class Monitor {
       ["brow", 5],
       ["mouth", 10],
       ["shoulder", 10],
+      ["irisX", 8],
+      ["irisY", 6],
       ["yaw", 12],
       ["headPitch", 10],
       ["eyeGap", 10],

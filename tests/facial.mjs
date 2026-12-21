@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { observe } from "../observation.ts";
+import { observe, liveSound, voiceAt } from "../observation.ts";
 import { Monitor } from "../signals.ts";
 const eye = (x) => [
   [x - 0.05, 0.4],
@@ -29,6 +29,8 @@ const obs = (w, extra = {}, face = f) =>
 const row = obs(500);
 assert.equal(row.quality, "usable");
 assert.deepEqual(row.detail, {
+  irisX: 0,
+  irisY: 0,
   yaw: 11,
   pitch: 5,
   roll: 2,
@@ -84,3 +86,25 @@ for (const time of [1000, 1050])
   );
 assert.deepEqual(m.log.map((s) => s.kind).sort(), ["eyeGap", "yaw"]);
 console.log("Part quality, blink, asymmetric change and pose PASS");
+const shifted = structuredClone(f);
+for (const p of shifted.pts.slice(0, 2)) {
+  p[0] += 0.01;
+  p[1] -= 0.005;
+}
+for (const size of [500, 1000]) {
+  const d = obs(size, {}, shifted).detail;
+  assert.equal(d.irisX, 10);
+  assert.equal(d.irisY, -5);
+}
+shifted.pts[0][0] -= 0.025;
+assert.equal(obs(500, {}, shifted).detail.irisX, undefined);
+assert.equal(side.detail.irisX, undefined);
+assert.equal(covered.detail.irisX, undefined);
+const audio = Array.from({ length: 10 }, (_, i) => [-i, 0, i >= 7, false]);
+assert.equal(voiceAt(audio, 3), undefined);
+assert.equal(liveSound(audio, 200, 180).voice, false);
+assert.equal(liveSound(audio, 200, 200).voice, true);
+assert.equal(liveSound(audio, 200, 201).voice, undefined);
+audio[7][3] = true;
+assert.equal(voiceAt(audio, 9), undefined);
+console.log("Iris and audio timing PASS");

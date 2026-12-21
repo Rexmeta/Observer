@@ -84,6 +84,11 @@ with sync_playwright() as pw:
                 """()=>parseFloat(document.querySelector(".stats b:last-child")?.textContent)>-60""",
                 timeout=20000,
             )
+            p.locator(".focusbar").get_by_text("정밀 관찰").click()
+            p.wait_for_function(
+                """()=>/[-0-9]+[.][0-9] dBFS/.test(document.querySelector(".scope")?.innerText)""",
+                timeout=15000,
+            )
             p.wait_for_timeout(2400)
             target.close()
         p.locator(".resultButton:enabled").wait_for(timeout=60000)
@@ -97,8 +102,17 @@ with sync_playwright() as pw:
         assert bool(data.get("mediaId")) == (mode == "record")
         if mode == "record":
             assert data["ready"] and data["audio"]
+            # Audio extraction continues after the video becomes playable.
+            for _ in range(100):
+                data = p.request.get(base + "ui/" + sid).json()
+                if p.request.get(base + "ui/" + sid + "/samples").json():
+                    data = p.request.get(base + "ui/" + sid).json()
+                    break
+                p.wait_for_timeout(100)
         if mode == "silent":
             assert "no tab audio" in data["flags"]
+        known = [r for r in data["observations"].values() if r.get("voice") is not None]
+        assert bool(known) == (mode != "silent")
         p.locator(".resultButton").click()
         p.get_by_text("저장된 관찰로 생성", exact=True).click()
         expect(p.locator(".resultBody")).to_contain_text("YouTube")

@@ -1,6 +1,8 @@
 // Image order before display mirroring.
 type P = number[];
 export type Detail = {
+  irisX?: number;
+  irisY?: number;
   yaw?: number;
   pitch?: number;
   roll?: number;
@@ -127,6 +129,7 @@ export function observe(
     detail.cornerL == null
   )
     return reject("partial");
+  Object.assign(detail, irisOffset(f, detail, width, height));
   const mouth = round(Math.abs(vertical(u) - vertical(v))),
     brow = round((browHeights[0] + browHeights[1]) / 2);
   if (mouth > 200) return reject("side");
@@ -139,4 +142,63 @@ export function observe(
     hand:
       data.hands && data.faces.length === 1 ? fingers.length > 0 : undefined,
   };
+}
+
+// Iris displacement in the eye's local coordinate system, not a gaze target.
+// Divide both components by eye width so lid movement cannot collapse the scale.
+export function irisOffset(f: any, d: Detail, width: number, height: number) {
+  if (
+    d.handOverlap ||
+    d.yaw == null ||
+    Math.abs(d.yaw) > 25 ||
+    d.pitch == null ||
+    Math.abs(d.pitch) > 25 ||
+    Math.min(d.eyeL ?? 0, d.eyeR ?? 0) < 15
+  )
+    return;
+  const offsets: number[][] = [];
+  for (let i = 0; i < 2; i++) {
+    const eye = f.eyes[i],
+      center = f.pts[i];
+    const dx = (eye[3][0] - eye[0][0]) * width,
+      dy = (eye[3][1] - eye[0][1]) * height;
+    const norm = dx * dx + dy * dy;
+    if (norm < 400 || dx <= 0) return;
+    const project = (p: P) => {
+      const x = (p[0] - eye[0][0]) * width,
+        y = (p[1] - eye[0][1]) * height;
+      return [
+        (100 * (x * dx + y * dy)) / norm,
+        (100 * (y * dx - x * dy)) / norm,
+      ];
+    };
+    const [x, y] = project(center);
+    const top = (project(eye[1])[1] + project(eye[2])[1]) / 2,
+      bottom = (project(eye[4])[1] + project(eye[5])[1]) / 2;
+    if (x < 15 || x > 85 || y < top || y > bottom || bottom - top < 13) return;
+    offsets.push([x - 50, y - (top + bottom) / 2]);
+  }
+  if (
+    offsets.some(
+      (_, i) => Math.abs(offsets[0][i] - offsets[1][i]) > (i === 0 ? 13 : 9),
+    )
+  )
+    return;
+  const avg = (i: number) =>
+    Math.round((offsets[0][i] + offsets[1][i]) * 5) / 10;
+  return { irisX: avg(0), irisY: avg(1) };
+}
+
+// A short trailing VAD window. Missing or clipped audio stays unknown.
+export function voiceAt(rows: any[], index: number) {
+  if (index < 4 || index >= rows.length) return;
+  const window = rows.slice(index - 4, index + 1);
+  if (window.some((r) => !r || r[3] || typeof r[2] !== "boolean")) return;
+  return window.filter((r) => r[2]).length >= 3;
+}
+
+// audioEnd is the exclusive end of the most recent 200 ms worklet batch.
+export function liveSound(rows: any[], audioEnd: number, time: number) {
+  const i = rows.length - 1 + Math.ceil((time - audioEnd) / 20);
+  return { db: rows[i]?.[0], voice: voiceAt(rows, i) };
 }

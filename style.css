@@ -1384,3 +1384,167 @@ button:disabled {
     color: inherit;
   }
 }
+.workspace:has(.scope) > :is(.quote, .voice, .face) {
+  visibility: hidden;
+  pointer-events: none;
+  grid-area: 1/2/4/3;
+}
+.workspace:has(.scope) .hud:not(.history) {
+  display: none;
+}
+.scope {
+  grid-area: 1/2/4/3;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(160deg, #122e32, #08191b);
+  border-top: 2px solid var(--mint);
+  padding: 0.8em 1em;
+  overflow: auto;
+  font-size: clamp(12px, 0.93vw, 17px);
+  font-variant-numeric: tabular-nums;
+}
+.scopeTop,
+.scopeHeading,
+.traceLabels,
+.scopeTools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45em;
+}
+.scopeTop b {
+  color: var(--lime);
+  font-size: 1.2em;
+}
+.scopeTop time {
+  margin-left: auto;
+  font-family: var(--mono);
+}
+.scopeTop button {
+  padding: 0.05em 0.35em;
+  font-size: 1.5em;
+}
+.scopeTools {
+  margin: 0.6em 0;
+  gap: 0.25em;
+  flex-wrap: wrap;
+}
+.scopeTools button {
+  background: #1b3e40;
+  padding: 0.4em 0.5em;
+  font-size: 0.95em;
+  border-radius: 4px;
+  flex: 1;
+  white-space: nowrap;
+}
+.scopeTools button[aria-pressed="true"] {
+  color: #081518;
+  background: var(--mint);
+}
+.scopeImages {
+  display: grid;
+  grid-template-columns: 5fr 4fr;
+  gap: 0.5em;
+}
+.scopeImages div {
+  position: relative;
+  min-width: 0;
+}
+.scopeImages canvas {
+  display: block;
+  width: 100%;
+  background: #041115;
+}
+.scopeImages small {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  padding: 0.2em 0.4em;
+  background: #061418ca;
+  color: white;
+}
+.scope details {
+  padding: 0.6em 0;
+  color: var(--mint);
+  border-bottom: 1px solid #315051;
+}
+.scope summary {
+  cursor: pointer;
+}
+.scope input {
+  width: 100%;
+  accent-color: var(--lime);
+}
+.scopeHeading {
+  margin: 0.9em 0 0.4em;
+}
+.scopeHeading span,
+.scope small {
+  font-size: 0.9em;
+  color: #adc6c6;
+}
+.traceLabels {
+  font: 0.94em var(--mono);
+}
+.trace {
+  display: block;
+  width: 100%;
+  height: clamp(46px, 7vh, 90px);
+  background: #081719;
+  margin: 0.4em 0;
+}
+.scope p {
+  margin: 0.8em 0 0;
+  border-left: 2px solid var(--lime);
+  padding-left: 0.7em;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 850px), (max-aspect-ratio: 6/5) {
+  .workspace:has(.scope) > :is(.quote, .voice, .face) {
+    display: none;
+  }
+  .scope {
+    order: 3;
+    max-height: none;
+    overflow: visible;
+    font-size: 14px;
+  }
+}
+
+.scopeStrip {
+  display: flex;
+  gap: 3px;
+  margin: 0.7em 0 0.3em;
+}
+.scopeStrip button {
+  padding: 0;
+  position: relative;
+  width: calc((100% - 12px) / 5);
+  overflow: hidden;
+  border: 1px solid #305052;
+  border-radius: 3px;
+}
+.scopeStrip button:last-child {
+  border-color: var(--lime);
+}
+.scopeStrip img {
+  display: block;
+  width: 100%;
+}
+.scopeStrip span {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  background: #03161bc9;
+  font-size: 0.78em;
+  padding: 0 3px;
+}
+.scopeStatus {
+  border-top: 1px solid #315051;
+  line-height: 1.5;
+  color: var(--mint);
+  margin: 0.6em 0 0;
+  padding-top: 0.55em;
+}

@@ -9,6 +9,8 @@ from evidence import evidence
 
 
 class FaceDetail(BaseModel, extra="forbid"):
+    irisX: float | None = Field(None, ge=-50, le=50)
+    irisY: float | None = Field(None, ge=-50, le=50)
     yaw: float | None = Field(None, ge=-180, le=180)
     pitch: float | None = Field(None, ge=-180, le=180)
     roll: float | None = Field(None, ge=-180, le=180)
@@ -35,6 +37,7 @@ class Observation(BaseModel, extra="forbid"):
         "box",
         "partial",
     ]
+    voice: bool | None = None
     detail: FaceDetail | None = None
     tilt: float | None = Field(None, ge=-180, le=180)
     mouth: float | None = Field(None, ge=0, le=200)
@@ -54,6 +57,8 @@ class Signal(BaseModel, extra="forbid"):
     time: int = Field(ge=0, le=86400000)
     track: int = Field(ge=0)
     kind: Literal[
+        "irisX",
+        "irisY",
         "eyeDip",
         "yaw",
         "headPitch",
@@ -149,11 +154,53 @@ def metric(row, key):
     if key in ("tilt", "mouth", "brow"):
         return row[key]
     detail = row.get("detail") or {}
+    if key in ("irisX", "irisY"):
+        return detail.get(key)
     if key in ("yaw", "headPitch"):
         return detail.get("yaw" if key == "yaw" else "pitch")
     prefix = {"eyeGap": "eye", "browGap": "brow", "lipGap": "corner"}[key]
     left, right = detail.get(prefix + "L"), detail.get(prefix + "R")
     return None if left is None or right is None else round(left - right, 1)
+
+
+def mouth_audio(rows):
+    # One comparison per adjacent pair, never across missing samples or tracks.
+    groups = {}
+    for a, b in zip(rows, rows[1:]):
+        if (
+            a["quality"] != "usable"
+            or b["quality"] != "usable"
+            or a["track"] != b["track"]
+            or not 80 <= b["time"] - a["time"] <= 320
+        ):
+            continue
+        group = groups.setdefault(
+            b["track"],
+            dict(
+                track=b["track"],
+                pairs=0,
+                unknown=0,
+                voice=0,
+                movement=0,
+                both=0,
+                examples=[],
+            ),
+        )
+        if b.get("voice") is None:
+            group["unknown"] += 1
+            continue
+        delta = round(b["mouth"] - a["mouth"], 1)
+        moved = abs(delta) >= 5
+        group["pairs"] += 1
+        group["voice"] += int(b["voice"])
+        group["movement"] += int(moved)
+        group["both"] += int(moved and b["voice"])
+        if moved:
+            examples = group["examples"]
+            if not examples or b["time"] - examples[-1]["time"] >= 1000:
+                if len(examples) < 5:
+                    examples.append(dict(time=b["time"], delta=delta, voice=b["voice"]))
+    return list(groups.values())
 
 
 def summary(d):
@@ -169,6 +216,7 @@ def summary(d):
         schema="nonverbal.v1",
         sampleCount=len(rows),
         facialMetrics=face_metrics(rows),
+        mouthAudio=mouth_audio(rows),
         usable=sum(map(len, groups.values())),
         excluded=reasons,
         tracks=[],
@@ -197,6 +245,8 @@ def summary(d):
             ("eyeGap", "EAR ×100", 10),
             ("browGap", "% IOD", 5),
             ("lipGap", "% IOD", 5),
+            ("irisX", "% EW", 8),
+            ("irisY", "% EW", 6),
             ("yaw", "°", 12),
             ("headPitch", "°", 10),
         ]:
