@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { gazeRay } from "../gaze.ts";
+import { mirrorConsensus, gazeRay, projectGaze } from "../gaze.ts";
 const box = [0, 0, 800, 600],
   a = [300, 200],
   b = [400, 200];
@@ -24,3 +24,12 @@ for (let i = 0; i < 360; i++) {
   );
 }
 console.log("Gaze direction, mirroring, roll and bounds PASS");
+const [x, y] = projectGaze(30, -15);
+const model = gazeRay(a, [400, 300], x, y, false, box, true);
+assert.ok(model.ux > 0 && model.uy < 0);
+const mirrored = gazeRay([400, 300], a, x, y, true, box, true);
+assert.equal(mirrored.ux, -model.ux);
+assert.equal(mirrored.uy, model.uy);
+assert.deepEqual(mirrorConsensus([20, 11], [-16, 7]), [18, 9]);
+assert.equal(mirrorConsensus([25, 11], [24, 7]), undefined);
+assert.equal(mirrorConsensus([10, -20], [-10, 22]), undefined);

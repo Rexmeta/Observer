@@ -9,6 +9,9 @@ from evidence import evidence
 
 
 class FaceDetail(BaseModel, extra="forbid"):
+    gazeYaw: float | None = Field(None, ge=-85, le=85)
+    gazePitch: float | None = Field(None, ge=-70, le=70)
+    lipOpen: float | None = Field(None, ge=0, le=150)
     irisX: float | None = Field(None, ge=-50, le=50)
     irisY: float | None = Field(None, ge=-50, le=50)
     yaw: float | None = Field(None, ge=-180, le=180)

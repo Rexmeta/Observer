@@ -3,6 +3,9 @@ import { tr as t } from "./shared";
 import type { Detail } from "./observation";
 
 export const faceNames: Record<string, string> = {
+  gazeYaw: t("3D 시선 좌우", "Gaze yaw"),
+  gazePitch: t("3D 시선 상하", "Gaze pitch"),
+  lipOpen: t("입술 간격 · 보정 눈 간격 대비", "Lip gap / adjusted eye span"),
   irisX: t("홍채 수평 이동", "Horizontal iris shift"),
   irisY: t("홍채 수직 이동", "Vertical iris shift"),
   yaw: t("머리 좌우 회전", "Head yaw"),
@@ -52,6 +55,20 @@ export function FaceReadout({
           </b>
         </div>
       ))}
+      {d.gazeYaw != null && (
+        <div>
+          <span>{t("3D 시선 좌우 / 상하", "Gaze yaw / pitch")}</span>
+          <b>
+            {d.gazeYaw}° / {d.gazePitch}°
+          </b>
+        </div>
+      )}
+      {d.lipOpen != null && (
+        <div>
+          <span>{t("입술 간격 · 제한", "Lip gap · limited")}</span>
+          <b>{d.lipOpen}%</b>
+        </div>
+      )}
       {d.handOverlap && (
         <small>
           {t(
@@ -123,13 +140,19 @@ export function FaceSummary({ groups }: any) {
                         <td>{cell(key + "R")}</td>
                       </tr>
                     ))}
-                  {["irisX", "irisY"].map(
+                  {["irisX", "irisY", "gazeYaw", "gazePitch", "lipOpen"].map(
                     (key) =>
                       data[key] && (
                         <tr key={key}>
                           <th>
                             {faceNames[key]}
-                            <small>{t("눈 폭 대비 %", "% eye width")}</small>
+                            <small>
+                              {key.startsWith("gaze")
+                                ? " °"
+                                : key === "lipOpen"
+                                  ? " %"
+                                  : t("눈 폭 대비 %", "% eye width")}
+                            </small>
                           </th>
                           <td colSpan={2}>{cell(key)}</td>
                         </tr>

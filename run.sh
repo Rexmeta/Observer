@@ -19,7 +19,7 @@ if [[ ! -f node_modules/installed ]] || ! cmp -s package-lock.json node_modules/
  npm ci --no-audit --no-fund
  cp package-lock.json node_modules/installed
 fi
-if [[ ! -f .models-attempted ]];then
+if [[ ! -f .models-attempted || models.sha256 -nt .models-attempted ]];then
  ./models.sh || echo "모델 일부 없음. ./models.sh 로 재시도하세요."
  touch .models-attempted
 fi

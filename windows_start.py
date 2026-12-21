@@ -38,7 +38,9 @@ def models(check_only=False):
             missing.append(name)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        if name == 'public/yunet.onnx':
+        if name == 'public/mobileone_s0_gaze.onnx':
+            url = 'https://github.com/yakhyo/gaze-estimation/releases/download/weights/mobileone_s0_gaze.onnx'
+        elif name == 'public/yunet.onnx':
             url = 'https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2026may.onnx'
         elif name.startswith('public/'):
             model = path.stem
@@ -110,7 +112,7 @@ def main():
         checked([shutil.which('npm'), 'ci', '--no-audit', '--no-fund'])
         node_marker.write_bytes(package_lock)
     attempted = ROOT / '.models-attempted'
-    if not attempted.exists():
+    if not attempted.exists() or (ROOT / 'models.sha256').stat().st_mtime > attempted.stat().st_mtime:
         missing = models()
         if missing:
             print('Some models are unavailable. Retry with py -3.12 windows_start.py --download-models.', flush=True)

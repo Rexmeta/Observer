@@ -26,6 +26,11 @@ with sync_playwright() as pw:
     assert p.locator(".scopeStrip button").count() >= 2
     if os.getenv("CAPTURE"):
         p.screenshot(path="captures/scope.png")
+    center = p.get_by_text("정면 보정", exact=True)
+    expect(center).to_be_enabled()
+    center.click()
+    p.get_by_text("보정 해제", exact=True).click()
+    p.wait_for_timeout(300)
     toggle = p.locator(".focusbar").get_by_text("시선 방향")
     expect(toggle).to_have_attribute("aria-pressed", "true")
     layer = p.locator("canvas.overlay")

@@ -1,6 +1,9 @@
 // Image order before display mirroring.
 type P = number[];
 export type Detail = {
+  gazeYaw?: number;
+  gazePitch?: number;
+  lipOpen?: number;
   irisX?: number;
   irisY?: number;
   yaw?: number;
@@ -87,21 +90,65 @@ export function observe(
     [detail.yaw, detail.pitch, detail.roll] = f.pose;
   }
   base.detail = detail;
-  if (distance < 26) return reject("small");
+  const yaw = Math.abs(detail.yaw ?? 0),
+    pitch = Math.abs(detail.pitch ?? 0);
+  const small = distance < 26;
   const side =
     dot < 0.13 ||
     dot > 0.87 ||
     distance / (width * (f.box[2] - f.box[0])) < 0.28 ||
-    Math.abs(detail.yaw ?? 0) > 40;
+    yaw > 35 ||
+    pitch > 30;
+  const limited = side || small;
+  if (yaw > 70 || pitch > 55) return reject("side");
+  // At large yaw the far eye can be hallucinated by the mesh.
+  const hidden = (i: number) => yaw > 35 && i === (detail.yaw! > 0 ? 1 : 0);
   for (const i of [0, 1]) {
     const eye: P[] = f.eyes?.[i];
-    if (!eye || !eye.every(inside) || blocked(eye)) continue;
+    if (hidden(i) || !eye || !eye.every(inside) || blocked(eye)) continue;
     const span = length(eye[0], eye[3]);
-    if (span < 14 || span < distance * 0.29 || span > distance * 0.82) continue;
+    if (
+      span < 14 ||
+      span < distance * 0.29 ||
+      span > distance * (side ? 1.15 : 0.82)
+    )
+      continue;
     const ear = (length(eye[1], eye[5]) + length(eye[2], eye[4])) / (2 * span);
     if (ear <= 0.7) detail[i ? "eyeR" : "eyeL"] = round(100 * ear);
   }
-  if (side) return reject("side");
+  if (!hand && detail.yaw != null && detail.pitch != null) {
+    const [gx, gy] = f.gaze ?? [];
+    if (
+      Math.max(detail.eyeL ?? 0, detail.eyeR ?? 0) >= 13 &&
+      Math.abs(gx) <= 85 &&
+      Math.abs(gy) <= 70
+    ) {
+      detail.gazeYaw = gx;
+      detail.gazePitch = gy;
+    }
+    Object.assign(detail, irisOffset(f, detail, width, height));
+  }
+  // Keep separate, per-part references, never use them in frontal event baselines.
+  if (limited) {
+    const ref = distance / Math.max(0.55, Math.cos((yaw * Math.PI) / 180));
+    const scale = distance / ref;
+    for (const i of [0, 1]) {
+      const eye = i ? detail.eyeR : detail.eyeL,
+        row = f.brows[i];
+      if (eye == null || !row.every(inside) || blocked(row)) continue;
+      const value = round(-vertical(row[2]) * scale);
+      if (Math.abs(value) <= 200) detail[i ? "browR" : "browL"] = value;
+    }
+    if (
+      [l, r, u, v].every(inside) &&
+      !blocked([l, r, u, v]) &&
+      length(l, r) >= 14
+    ) {
+      const opening = round(Math.abs(vertical(u) - vertical(v)) * scale);
+      if (opening <= 150) detail.lipOpen = opening;
+    }
+    return reject(small ? "small" : "side");
+  }
   if (!inside(a) || !inside(b) || blocked([a, b])) return reject("partial");
   const browHeights = f.brows.map((row: P[]) => -vertical(row[2]));
   for (const i of [0, 1]) {
@@ -129,7 +176,7 @@ export function observe(
     detail.cornerL == null
   )
     return reject("partial");
-  Object.assign(detail, irisOffset(f, detail, width, height));
+
   const mouth = round(Math.abs(vertical(u) - vertical(v))),
     brow = round((browHeights[0] + browHeights[1]) / 2);
   if (mouth > 200) return reject("side");
@@ -150,20 +197,21 @@ export function irisOffset(f: any, d: Detail, width: number, height: number) {
   if (
     d.handOverlap ||
     d.yaw == null ||
-    Math.abs(d.yaw) > 25 ||
+    Math.abs(d.yaw) > 55 ||
     d.pitch == null ||
-    Math.abs(d.pitch) > 25 ||
-    Math.min(d.eyeL ?? 0, d.eyeR ?? 0) < 15
+    Math.abs(d.pitch) > 42
   )
     return;
+  const turned = Math.abs(d.yaw) > 20;
   const offsets: number[][] = [];
   for (let i = 0; i < 2; i++) {
+    if ((i ? (d.eyeR ?? 0) : (d.eyeL ?? 0)) < 15) continue;
     const eye = f.eyes[i],
       center = f.pts[i];
     const dx = (eye[3][0] - eye[0][0]) * width,
       dy = (eye[3][1] - eye[0][1]) * height;
     const norm = dx * dx + dy * dy;
-    if (norm < 400 || dx <= 0) return;
+    if (norm < 400 || dx <= 0) continue;
     const project = (p: P) => {
       const x = (p[0] - eye[0][0]) * width,
         y = (p[1] - eye[0][1]) * height;
@@ -175,8 +223,17 @@ export function irisOffset(f: any, d: Detail, width: number, height: number) {
     const [x, y] = project(center);
     const top = (project(eye[1])[1] + project(eye[2])[1]) / 2,
       bottom = (project(eye[4])[1] + project(eye[5])[1]) / 2;
-    if (x < 15 || x > 85 || y < top || y > bottom || bottom - top < 13) return;
+    if (x < 15 || x > 85 || y < top || y > bottom || bottom - top < 13)
+      continue;
     offsets.push([x - 50, y - (top + bottom) / 2]);
+  }
+  if (!offsets.length) return;
+  if (offsets.length === 1) {
+    if (!turned) return;
+    return {
+      irisX: Math.round(offsets[0][0] * 10) / 10,
+      irisY: Math.round(offsets[0][1] * 10) / 10,
+    };
   }
   if (
     offsets.some(

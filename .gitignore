@@ -13,3 +13,4 @@ __pycache__/
 
 Observer.zip
 .ruff_cache/
+public/mobileone_s0_gaze.onnx

@@ -1,3 +1,4 @@
+import { estimate } from "./mobileGaze";
 import { recover } from "./detector";
 import {
   FilesetResolver,
@@ -49,7 +50,7 @@ function motion(bitmap: ImageBitmap, time: number, generation: number) {
   return significant;
 }
 self.onmessage = async ({
-  data: { bitmap, time, body, hands, generation },
+  data: { bitmap, time, body, hands, generation, neural, target, verify },
 }) => {
   try {
     const files = await FilesetResolver.forVisionTasks("/wasm", true);
@@ -157,12 +158,34 @@ self.onmessage = async ({
         .getImageData(0, 0, 16, 16)
         .data.reduce((s, v, i) => s + (i % 4 === 3 ? 0 : v), 0) <
       30 * 768;
+    let gazeError = false;
+    if (neural && !low) {
+      const candidates = faces.filter(
+        (f) =>
+          !f.boxOnly &&
+          (!target ||
+            (Math.abs(f.box[0] + f.box[2] - target[0] - target[2]) <
+              target[2] - target[0] &&
+              Math.abs(f.box[1] + f.box[3] - target[1] - target[3]) <
+                target[3] - target[1])),
+      );
+      if (candidates.length === 1 && (faces.length === 1 || target)) {
+        try {
+          candidates[0].gaze = await estimate(bitmap, candidates[0], verify);
+        } catch (e) {
+          gazeError = true;
+          console.warn(String(e));
+        }
+      }
+    }
     (self as any).postMessage(
       {
         time,
         faces,
         degraded,
-        version: 4,
+        version: 5,
+        neural: !!neural,
+        gazeError,
         shoulder,
         lines,
         generation,

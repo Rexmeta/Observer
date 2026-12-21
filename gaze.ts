@@ -7,6 +7,7 @@ export function gazeRay(
   y: number,
   mirror: boolean,
   bounds: number[],
+  camera = false,
 ) {
   const [left, top, right, bottom] = bounds;
   const mx = (a[0] + b[0]) / 2,
@@ -18,8 +19,10 @@ export function gazeRay(
   if (!Number.isFinite(span + mag) || span < 6 || mag < 1.8) return;
   // The image-right basis follows the eye line. Reflection reverses handedness.
   const sign = mirror ? -1 : 1;
-  const ux = (x * dx - y * dy * sign) / (span * mag),
-    uy = (x * dy + y * dx * sign) / (span * mag);
+  const ux = camera
+      ? (sign * x) / mag
+      : (x * dx - y * dy * sign) / (span * mag),
+    uy = camera ? y / mag : (x * dy + y * dx * sign) / (span * mag);
   const size = Math.min(right - left, bottom - top);
   const radius = Math.min(15, Math.max(8, size * 0.022));
   const pad = radius + 7;
@@ -47,6 +50,7 @@ export function paintGaze(
   a: Point,
   b: Point,
   ray: NonNullable<ReturnType<typeof gazeRay>>,
+  visible = [true, true],
 ) {
   const { at, ux, uy, radius: r } = ray;
   const join = at(0.44),
@@ -63,9 +67,12 @@ export function paintGaze(
     c.stroke(path);
   };
   const arms = new Path2D();
-  arms.moveTo(a[0], a[1]);
-  arms.lineTo(join[0], join[1]);
-  arms.lineTo(b[0], b[1]);
+  const eyes = [a, b].filter((_, i) => visible[i]);
+  if (!eyes.length) return;
+  for (const eye of eyes) {
+    arms.moveTo(eye[0], eye[1]);
+    arms.lineTo(join[0], join[1]);
+  }
   stroke(arms, "#ffffff", 1.65);
   const stem = new Path2D();
   stem.moveTo(join[0], join[1]);
@@ -86,7 +93,7 @@ export function paintGaze(
     ring.lineTo(end[0] + u * (r + 4), end[1] + v * (r + 4));
   }
   stroke(ring, "#ceff78", 2.2);
-  for (const p of [a, b, end]) {
+  for (const p of [...eyes, end]) {
     c.beginPath();
     c.arc(p[0], p[1], p === end ? 3.8 : 3, 0, Math.PI * 2);
     c.lineWidth = 2.6;
@@ -96,4 +103,27 @@ export function paintGaze(
     c.fill();
   }
   c.restore();
+}
+
+// Camera-space output already includes head orientation. Do not roll it twice.
+export function projectGaze(yaw: number, pitch: number) {
+  const k = Math.PI / 180;
+  return [
+    Math.sin(yaw * k) * Math.cos(pitch * k) * 18,
+    Math.sin(pitch * k) * 18,
+  ];
+}
+
+// Compare two predictions in source coordinates. This screens inconsistent
+// estimates, not absolute error. Vertical sign is unchanged by horizontal flip.
+export function mirrorConsensus(original: number[], flipped: number[]) {
+  const [x, y] = original,
+    [mx, my] = flipped;
+  if (
+    ![x, y, mx, my].every(Number.isFinite) ||
+    Math.abs(x + mx) > 30 ||
+    Math.abs(y - my) > 20
+  )
+    return;
+  return [Math.round((x - mx) * 5) / 10, Math.round((y + my) * 5) / 10];
 }

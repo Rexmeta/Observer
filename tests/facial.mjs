@@ -43,7 +43,12 @@ assert.deepEqual(row.detail, {
 });
 assert.equal(obs(500, { low: true }).detail, undefined);
 assert.equal(obs(70).detail, undefined);
-assert.deepEqual(obs(100).detail, { yaw: 11, pitch: 5, roll: 2 });
+assert.deepEqual(obs(100).detail, {
+  yaw: 11,
+  pitch: 5,
+  roll: 2,
+  lipOpen: 19.6,
+});
 const side = obs(500, {}, { ...f, pose: [52, 2, 8] });
 assert.equal(side.quality, "side");
 assert.equal(side.detail.browR, undefined);
@@ -98,7 +103,7 @@ for (const size of [500, 1000]) {
 }
 shifted.pts[0][0] -= 0.025;
 assert.equal(obs(500, {}, shifted).detail.irisX, undefined);
-assert.equal(side.detail.irisX, undefined);
+assert.equal(side.detail.irisX, 0);
 assert.equal(covered.detail.irisX, undefined);
 const audio = Array.from({ length: 10 }, (_, i) => [-i, 0, i >= 7, false]);
 assert.equal(voiceAt(audio, 3), undefined);
@@ -108,3 +113,30 @@ assert.equal(liveSound(audio, 200, 201).voice, undefined);
 audio[7][3] = true;
 assert.equal(voiceAt(audio, 9), undefined);
 console.log("Iris and audio timing PASS");
+
+for (const pitch of [-38, 38]) {
+  const sample = obs(500, {}, { ...f, pose: [2, pitch, 0], gaze: [6, pitch] });
+  assert.equal(sample.quality, "side");
+  assert.equal(sample.detail.gazePitch, pitch);
+  assert.equal(sample.detail.irisY, 0);
+  assert.ok(sample.detail.lipOpen > 0);
+  assert.equal(sample.mouth, undefined);
+}
+for (const yaw of [-49, 49]) {
+  const sample = obs(500, {}, { ...f, pose: [yaw, 0, 0], gaze: [yaw, -8] });
+  assert.equal(sample.detail.gazeYaw, yaw);
+  assert.equal(sample.detail[yaw > 0 ? "eyeR" : "eyeL"], undefined);
+  assert.equal(sample.detail[yaw > 0 ? "eyeL" : "eyeR"], 40);
+  assert.ok(sample.detail.lipOpen > 0);
+}
+const extreme = obs(500, {}, { ...f, pose: [80, 20, 0], gaze: [80, 20] });
+assert.equal(extreme.detail.gazeYaw, undefined);
+assert.equal(extreme.detail.lipOpen, undefined);
+const closed = obs(
+  500,
+  {},
+  { ...f, gaze: [20, 10], eyes: f.eyes.map((e) => e.map(([x]) => [x, 0.4])) },
+);
+assert.equal(closed.detail.gazeYaw, undefined);
+assert.equal(closed.detail.irisX, undefined);
+console.log("Side and vertical views, near eye and quality gates PASS");

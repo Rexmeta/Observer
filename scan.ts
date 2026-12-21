@@ -6,12 +6,14 @@ export async function scan(
   signal: AbortSignal,
   progress: (percent: number) => void,
   rows: any[] = [],
+  neural = false,
 ) {
   const video = document.createElement("video");
   const worker = new Worker(new URL("./vision.ts", import.meta.url), {
     type: "module",
   });
-  let degraded = false,
+  let gazeRejected = 0,
+    degraded = false,
     track = 0,
     prev: number[] | undefined;
   const samples = [];
@@ -56,13 +58,22 @@ export async function scan(
         worker.onmessage = ({ data }) => (data.error ? fail() : ok(data));
         worker.onerror = fail;
         worker.postMessage(
-          { time, bitmap, generation: 0, hands: true, body: false },
+          {
+            time,
+            bitmap,
+            generation: 0,
+            neural,
+            verify: neural,
+            hands: true,
+            body: false,
+          },
           [bitmap],
         );
       });
       frame.bitmap.close();
-      degraded ||= frame.degraded;
+      degraded ||= frame.degraded || frame.gazeError;
       const face = frame.faces.length === 1 ? frame.faces[0] : null;
+      if (face?.gaze === null) gazeRejected++;
       if (face) {
         const [x, y, r, b] = face.box;
         if (
@@ -87,7 +98,11 @@ export async function scan(
         Math.floor((samples.length / Math.ceil(d.duration / 200)) * 100),
       );
     }
-    return { samples, degraded };
+    return {
+      samples,
+      degraded,
+      gazeRejected: neural ? gazeRejected : undefined,
+    };
   } finally {
     worker.terminate();
     video.removeAttribute("src");

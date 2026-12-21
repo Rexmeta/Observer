@@ -519,6 +519,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
     [tab, T] = useState(""),
     [caption, C] = useState(true),
     [mirror, M] = useState(!!live && d.sourceType !== "youtube-tab"),
+    [neural, setNeural] = useState(false),
     [body, B] = useState(true),
     [hands, H] = useState(false),
     [visible, V] = useState(true),
@@ -1076,6 +1077,8 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
         )}
         <Voice {...{ rows, index, words, at }} />
         <Tracking
+          neural={neural}
+          setNeural={setNeural}
           seek={seek}
           quote={current?.text}
           {...{ video, at, mirror, body, hands, live, visible }}
@@ -1113,6 +1116,7 @@ function Studio({ d, setD, live, stream, rec, upload, logo, back, stt }: any) {
       />
       {tab === "result" ? (
         <ResultReport
+          neural={neural}
           rows={rows}
           d={d}
           close={() => T("")}

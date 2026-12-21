@@ -1,4 +1,4 @@
-import { gazeRay, paintGaze } from "./gaze";
+import { projectGaze, gazeRay, paintGaze } from "./gaze";
 import { Scope, type ScopeHandle } from "./Scope";
 import { faceNames } from "./FaceMetrics";
 import { OverlayFilter } from "./stabilize";
@@ -61,6 +61,8 @@ function position(f: any) {
 }
 export function Tracking({
   video,
+  neural,
+  setNeural,
   seek,
   quote,
   at,
@@ -81,6 +83,12 @@ export function Tracking({
   open,
   view,
 }: any) {
+  const [center, setCenter] = useState<{ id: number; v: number[] } | null>(
+    null,
+  );
+  const recent = useRef<{ id: number; v: number[]; time: number }[]>([]);
+  const [canCenter, setCanCenter] = useState(false);
+  const [gazeError, setGazeError] = useState(false);
   const [showGaze, setGaze] = useState(true);
   const [inspect, inspectMode] = useState(false);
   const scope = useRef<ScopeHandle>(null);
@@ -104,7 +112,15 @@ export function Tracking({
   });
   const controls = useRef<any>({});
   const refs = useRef<any>({});
-  refs.current = { showGaze, rows, words: session.words, cuts, zoom, audioEnd };
+  refs.current = {
+    center,
+    showGaze,
+    rows,
+    words: session.words,
+    cuts,
+    zoom,
+    audioEnd,
+  };
   useEffect(() => {
     if (!live || !audioEnd) return;
     // Worklet batches can arrive after the associated video frame.
@@ -196,8 +212,9 @@ export function Tracking({
     function clear() {
       for (const el of [main, eyes.current, mouth.current]) if (el) setup(el);
     }
+    const maxAge = neural ? 450 : 200;
     function draw(t: number, data: any, source: CanvasImageSource = v) {
-      if (dead || Math.abs(t - current) > (live ? 450 : 200)) return;
+      if (dead || Math.abs(t - current) > (live ? 450 : maxAge)) return;
       clear();
       const { w, h, c } = setup(main),
         W = v.videoWidth,
@@ -256,7 +273,30 @@ export function Tracking({
       const observation = observe(data, f, W, H, f?.id || 0);
       const stable = observation.quality === "usable";
       const gaze = observation.detail;
-      const valid = stable && gaze?.irisX != null && gaze.irisY != null;
+      const vector = neural
+        ? gaze?.gazeYaw != null && gaze.gazePitch != null
+          ? projectGaze(gaze.gazeYaw, gaze.gazePitch)
+          : null
+        : gaze?.irisX != null && gaze.irisY != null
+          ? [gaze.irisX, gaze.irisY]
+          : null;
+      // Only calibrate the display, never the measurements or report.
+      if (
+        recent.current.at(-1)?.time !== t &&
+        vector &&
+        stable &&
+        Math.abs(gaze?.yaw ?? 90) < 15 &&
+        Math.abs(gaze?.pitch ?? 90) < 18
+      ) {
+        recent.current = recent.current.filter(
+          (p) => p.id === f.id && t > p.time && t - p.time < 850,
+        );
+        recent.current.push({ id: f.id, v: vector, time: t });
+      } else if (!vector || !stable || recent.current.at(-1)?.time !== t)
+        recent.current = [];
+      setCanCenter(recent.current.length >= 3);
+      const valid = !!vector;
+      setGazeError(!!data.gazeError);
       direction.begin(f?.id || 0, t, !valid);
       display.begin(f?.id || 0, t, !stable);
       const smooth = (p: P) => p.map((v, i) => display.point(v, i % 2 ? H : W));
@@ -308,6 +348,28 @@ export function Tracking({
         c.fillStyle = "#081518";
         c.fillText("P" + p.id, left + 5, Math.max(1, top - 23) + 15);
       }
+      function makeRay(a: P, b: P) {
+        const offset =
+          refs.current.center?.id === f.id ? refs.current.center.v : [0, 0];
+        const ray =
+          refs.current.showGaze && valid
+            ? gazeRay(
+                a,
+                b,
+                direction.point(vector![0], 0.5) - offset[0],
+                direction.point(vector![1], 0.5) - offset[1],
+                mirror,
+                [
+                  Math.max(0, x),
+                  Math.max(0, y),
+                  Math.min(w, x + W * s),
+                  Math.min(h - 43, y + H * s),
+                ],
+                neural,
+              )
+            : undefined;
+        return ray;
+      }
       const sound = refs.current.rows;
       const index = Math.floor(t / 20);
       const { db, voice } = live
@@ -326,6 +388,20 @@ export function Tracking({
       if (data.degraded) onFlag("secondary detector unavailable");
       if (f && observation.quality !== "usable") {
         corners(c, rect(f.box), lime, 12);
+        if (gaze && f.pts) {
+          const [a, b] = f.pts.map(point);
+          const ray = makeRay(a, b);
+          if (ray)
+            paintGaze(c, a, b, ray, [
+              (gaze.eyeL ?? 0) >= 13,
+              (gaze.eyeR ?? 0) >= 13,
+            ]);
+          if (gaze.lipOpen != null)
+            line(c, peach, ...f.lips.map(point), point(f.lips[0]));
+          for (const i of [0, 1])
+            if ((i ? gaze.browR : gaze.browL) != null)
+              line(c, mint, ...f.brows[i].map(point));
+        }
         if (st.latest) notify(null);
         st.latest = null;
         st.history = [];
@@ -492,22 +568,7 @@ export function Tracking({
       const box = rect(displayBox),
         [a, b, l, r, u, d] = markers.map(point);
       corners(c, box, lime, Math.min(28, (box[2] - box[0]) * 0.13));
-      const ray =
-        refs.current.showGaze && valid
-          ? gazeRay(
-              a,
-              b,
-              direction.point(gaze.irisX!, 0.5),
-              direction.point(gaze.irisY!, 0.5),
-              mirror,
-              [
-                Math.max(0, x),
-                Math.max(0, y),
-                Math.min(w, x + W * s),
-                Math.min(h - 43, y + H * s),
-              ],
-            )
-          : undefined;
+      const ray = makeRay(a, b);
       if (!ray) {
         line(c, mint, a, b);
         dot(c, a);
@@ -544,7 +605,11 @@ export function Tracking({
         c.textAlign = "center";
         c.fillText(text, xx, yy + 5);
       }
-      if (ray) paintGaze(c, a, b, ray);
+      if (ray)
+        paintGaze(c, a, b, ray, [
+          (gaze?.eyeL ?? 0) >= 13,
+          (gaze?.eyeR ?? 0) >= 13,
+        ]);
       else label(a[0] > b[0] === w - box[2] > box[0] ? a : b, mint, deg, -37);
       label(m, peach, "MOUTH", 34);
       if (scope.current) {
@@ -626,14 +691,16 @@ export function Tracking({
     async function tick(t: number) {
       if (dead || failed || v.readyState < 2 || t < 0 || v.seeking) return;
       current = t;
-      if (lastShown >= 0 && Math.abs(t - lastShown) > 200) {
+      if (lastShown >= 0 && Math.abs(t - lastShown) > maxAge) {
         clear();
         lastShown = -1;
       }
       const found = cache.current[t];
       if (
         found &&
-        found.version === 4 &&
+        found.version === 5 &&
+        found.neural === neural &&
+        (!neural || (found.faces.length === 1 && !found.gazeError)) &&
         found.body === body &&
         found.hands === hands
       ) {
@@ -647,7 +714,18 @@ export function Tracking({
         const bitmap = await createImageBitmap(v);
         if (!dead)
           worker.postMessage(
-            { bitmap, time: t, generation: gen, body, hands },
+            {
+              bitmap,
+              time: t,
+              generation: gen,
+              body,
+              hands,
+              neural,
+              target:
+                neural && st.tracks.length > 1
+                  ? st.tracks.find((p: any) => p.id === st.id)?.box
+                  : undefined,
+            },
             [bitmap],
           );
       } catch {
@@ -664,6 +742,9 @@ export function Tracking({
     }
     function reset() {
       scope.current?.clear();
+      recent.current = [];
+      setCenter(null);
+      setCanCenter(false);
       monitor.reset();
       notify(null);
       generation++;
@@ -697,6 +778,11 @@ export function Tracking({
       redraw: () => tick(current >= 0 ? current : time.current),
       choose: (id: number) => {
         if (!st.tracks.some((p: any) => p.id === id)) return;
+        if (id !== st.id) {
+          setCenter(null);
+          recent.current = [];
+          setCanCenter(false);
+        }
         notify(null);
         st.id = id;
         st.locked = false;
@@ -734,13 +820,13 @@ export function Tracking({
       v.removeEventListener("loadeddata", redraw);
       v.removeEventListener("seeked", redraw);
     };
-  }, [mirror, body, hands, visible, session.ready, live]);
+  }, [mirror, body, hands, visible, session.ready, live, neural]);
   useEffect(() => {
     if (!inspect && visible) controls.current.redraw?.();
   }, [inspect]);
   useEffect(() => {
     if (visible) controls.current.redraw?.();
-  }, [showGaze]);
+  }, [showGaze, center]);
   return (
     <>
       <canvas className="overlay" ref={overlay} hidden={!visible} />
@@ -757,13 +843,70 @@ export function Tracking({
           {(session.ready || live) && (
             <button
               aria-pressed={showGaze}
-              title={tr(
-                "홍채 위치 기반 추정 방향 · 원은 응시 대상이 아닙니다. 측정이 어렵거나 중앙에 가까우면 숨깁니다.",
-                "Estimated iris direction only. Hidden near center or when unreliable. The circle does not identify a target.",
-              )}
+              title={
+                neural
+                  ? tr(
+                      "얼굴 기반 시선 방향 · 응시 대상은 알 수 없습니다.",
+                      "Face-based estimate, not a gaze target.",
+                    )
+                  : tr(
+                      "홍채 위치 기반 추정 방향 · 원은 응시 대상이 아닙니다. 측정이 어렵거나 중앙에 가까우면 숨깁니다.",
+                      "Estimated iris direction only. Hidden near center or when unreliable. The circle does not identify a target.",
+                    )
+              }
               onClick={() => setGaze((v) => !v)}
             >
               ◎ {tr("시선 방향", "Gaze direction")}
+            </button>
+          )}
+          {(session.ready || live) && (
+            <button
+              aria-pressed={neural}
+              title={tr(
+                "MobileGaze · 얼굴 전체로 시선을 추정합니다. CPU 사용량이 늘어납니다.",
+                "MobileGaze · whole-face gaze model. Uses additional CPU.",
+              )}
+              onClick={() => {
+                setGazeError(false);
+                setCenter(null);
+                recent.current = [];
+                setCanCenter(false);
+                setNeural(!neural);
+                setGaze(true);
+              }}
+            >
+              {gazeError
+                ? tr("3D 로드 실패", "3D unavailable")
+                : tr("3D 시선", "3D gaze")}
+            </button>
+          )}
+          {inspect && showGaze && !!focus && (
+            <button
+              aria-pressed={center?.id === focus}
+              disabled={center?.id !== focus && !canCenter}
+              title={tr(
+                "카메라를 바라보는 구간에서 누르세요. 방향선만 보정합니다.",
+                "Click while looking at camera. Affects display only.",
+              )}
+              onClick={() => {
+                if (center?.id === focus) {
+                  setCenter(null);
+                  return;
+                }
+                const samples = recent.current.filter((p) => p.id === focus);
+                if (samples.length < 3) return;
+                const v = [0, 1].map(
+                  (i) =>
+                    samples.map((p) => p.v[i]).sort((a, b) => a - b)[
+                      Math.floor(samples.length / 2)
+                    ],
+                );
+                setCenter({ id: focus, v });
+              }}
+            >
+              {center?.id === focus
+                ? tr("보정 해제", "Reset center")
+                : tr("정면 보정", "Set center")}
             </button>
           )}
           {people.length > 1 && !focus && (
@@ -806,6 +949,8 @@ export function Tracking({
       )}
       {visible && inspect && (session.ready || live) && (
         <Scope
+          key={String(neural)}
+          neural={neural}
           ref={scope}
           quote={quote}
           redraw={() => controls.current.redraw?.()}

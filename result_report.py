@@ -13,6 +13,7 @@ class ReportRequest(BaseModel, extra="forbid"):
     mode: Literal["full", "saved"]
     samples: list[Observation] = Field(default_factory=list, max_length=432000)
     degraded: bool = False
+    gazeRejected: int | None = Field(None, ge=0, le=432000)
 
 
 def build_report(d, request):
@@ -77,6 +78,7 @@ def build_report(d, request):
         mode=request.mode,
         flags=d.get("flags", []),
         degraded=request.degraded,
+        gazeRejected=request.gazeRejected,
         expected=total,
         intervals=groups,
         nonverbal=result,

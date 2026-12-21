@@ -108,35 +108,41 @@ export async function recover(
   }
   for (const r of regions) {
     if (faces.length >= 5 || faces.some((p) => overlap(p.box, r.box))) continue;
-    const side = Math.max(r.w, r.h) * 2.05,
-      x = r.cx - side / 2,
-      y = r.cy - side / 2;
-    const crop = new OffscreenCanvas(256, 256);
-    crop.getContext("2d")!.drawImage(img, x, y, side, side, 0, 0, 256, 256);
-    const result = scan(crop);
     let success = false;
-    for (const f of result) {
-      const map = ([u, v]: number[]) => [
-        (x + u * side) / img.width,
-        (y + v * side) / img.height,
-      ];
-      const box = [...map(f.box), ...map(f.box.slice(2))];
-      if (!overlap(box, r.box) || faces.some((p) => overlap(p.box, box)))
-        continue;
-      faces.push({
-        box,
-        pose: f.pose,
-        eyes: f.eyes.map((e: any) => e.map(map)),
-        pts: f.pts.map(map),
-        brows: f.brows.map((b: any) => b.map(map)),
-        lips: f.lips.map(map),
-        source: "crop",
-      });
-      r.cx = ((box[0] + box[2]) * img.width) / 2;
-      r.cy = ((box[1] + box[3]) * img.height) / 2;
-      r.box = box;
-      success = true;
-      break;
+    // A tighter square can recover a small or rotated face rejected at the first scale.
+    for (const scale of [r.scale ?? 2.05, r.scale === 1.5 ? 2.05 : 1.5]) {
+      const side = Math.max(r.w, r.h) * scale,
+        x = r.cx - side / 2,
+        y = r.cy - side / 2;
+      const crop = new OffscreenCanvas(256, 256);
+      crop.getContext("2d")!.drawImage(img, x, y, side, side, 0, 0, 256, 256);
+      const result = scan(crop);
+
+      for (const f of result) {
+        const map = ([u, v]: number[]) => [
+          (x + u * side) / img.width,
+          (y + v * side) / img.height,
+        ];
+        const box = [...map(f.box), ...map(f.box.slice(2))];
+        if (!overlap(box, r.box) || faces.some((p) => overlap(p.box, box)))
+          continue;
+        faces.push({
+          box,
+          pose: f.pose,
+          eyes: f.eyes.map((e: any) => e.map(map)),
+          pts: f.pts.map(map),
+          brows: f.brows.map((b: any) => b.map(map)),
+          lips: f.lips.map(map),
+          source: "crop",
+        });
+        r.cx = ((box[0] + box[2]) * img.width) / 2;
+        r.cy = ((box[1] + box[3]) * img.height) / 2;
+        r.box = box;
+        success = true;
+        r.scale = scale;
+        break;
+      }
+      if (success) break;
     }
     if (!success) retry = true;
     if (!success && lastScan === time)

@@ -66,7 +66,10 @@ function Trend({
               ? p.db
               : key === "mouth"
                 ? p.mouth
-                : p.detail?.[key as "irisX" | "irisY"];
+                : p.detail?.[
+                    key as
+                      "irisX" | "irisY" | "gazePitch" | "gazeYaw" | "lipOpen"
+                  ];
           if (v == null) {
             last = -Infinity;
             tip = [];
@@ -88,7 +91,8 @@ function Trend({
           last = p.time;
           tip = [x, y];
         }
-        const color = colors[(keys[0] === "mouth" ? 2 : 0) + i];
+        const color =
+          colors[(keys[0] === "mouth" || keys[0] === "lipOpen" ? 2 : 0) + i];
         return (
           <g key={key}>
             <path d={path} stroke={color} fill="none" strokeWidth="1.8" />
@@ -179,15 +183,21 @@ export const Scope = forwardRef<
     close: () => void;
     redraw: () => void;
     seek?: (time: number) => void;
+    neural: boolean;
     quote?: string;
   }
->(function Scope({ close, redraw, seek, quote }, ref) {
+>(function Scope({ neural, close, redraw, seek, quote }, ref) {
   const eye = useRef<HTMLCanvasElement>(null),
     lip = useRef<HTMLCanvasElement>(null);
-  const [side, setSide] = useState(0),
+  const [side, setSide] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
     [flip, setFlip] = useState(false),
     [scan, setScan] = useState(50);
+  function eyeSide(d?: Detail) {
+    if (d?.eyeL == null && d?.eyeR != null) return 1;
+    if (d?.eyeR == null && d?.eyeL != null) return 0;
+    return side ?? ((d?.yaw ?? 0) < -20 ? 1 : 0);
+  }
   const history = useRef<Frame[]>([]);
   const liveAudio = useRef<{ rows: any[]; end: number } | null>(null);
   const strip = useRef<{ time: number; url: string }[]>([]);
@@ -227,7 +237,14 @@ export const Scope = forwardRef<
         (p) => row.time - p.time <= 5000,
       );
       history.current.push(row);
-      if (!f?.eyes || row.quality !== "usable") {
+      if (
+        !f?.eyes ||
+        !row.detail ||
+        (row.quality !== "usable" &&
+          row.quality !== "side" &&
+          row.quality !== "partial" &&
+          row.quality !== "small")
+      ) {
         clear();
         setRead({ row, line: [], pixels: 0 });
         return;
@@ -256,17 +273,24 @@ export const Scope = forwardRef<
           });
         }
       }
-      const info = crop(
-        eye.current!,
-        src,
-        w,
-        h,
-        f.eyes[side],
-        zoom,
-        flip,
-        brightness.current?.open ? scan : undefined,
-      );
-      crop(lip.current!, src, w, h, f.lips, 1, false);
+      const index = eyeSide(row.detail);
+      const showEye = (index ? row.detail.eyeR : row.detail.eyeL) != null;
+      if (!showEye) eye.current!.getContext("2d")!.clearRect(0, 0, 360, 190);
+      const info = !showEye
+        ? { line: [], pixels: 0 }
+        : crop(
+            eye.current!,
+            src,
+            w,
+            h,
+            f.eyes[index],
+            zoom,
+            flip,
+            brightness.current?.open ? scan : undefined,
+          );
+      if (row.mouth == null && row.detail.lipOpen == null)
+        lip.current!.getContext("2d")!.clearRect(0, 0, 288, 190);
+      else crop(lip.current!, src, w, h, f.lips, 1, false);
       setRead({ row, ...info });
     },
   }));
@@ -303,7 +327,12 @@ export const Scope = forwardRef<
       </div>
       <div className="scopeTools">
         {[t("왼눈", "Left"), t("오른눈", "Right")].map((name, i) => (
-          <button key={i} aria-pressed={side === i} onClick={() => setSide(i)}>
+          <button
+            key={i}
+            aria-pressed={eyeSide(d) === i}
+            disabled={!!d && (i ? d.eyeR : d.eyeL) == null}
+            onClick={() => setSide(i)}
+          >
             {name}
           </button>
         ))}
@@ -326,7 +355,10 @@ export const Scope = forwardRef<
         <div>
           <canvas width={288} height={190} ref={lip} />
           <small>
-            {t("입술", "Lips")} · {fmt(row?.mouth)}%
+            {d?.lipOpen != null
+              ? t("입술 · 제한", "Lips · limited")
+              : t("입술", "Lips")}{" "}
+            · {fmt(row?.mouth ?? d?.lipOpen)}%
           </small>
         </div>
       </div>
@@ -359,30 +391,41 @@ export const Scope = forwardRef<
         </small>
       </details>
       <div className="scopeHeading">
-        <b>{t("홍채 상대 위치", "Iris offset")}</b>
-        <span>{t("원본 눈 폭 대비 %", "% eye width")}</span>
+        <b>{neural ? "MobileGaze · 3D" : t("홍채 상대 위치", "Iris offset")}</b>
+        <span>
+          {neural
+            ? t("원본 기준 °", "Source °")
+            : t("원본 눈 폭 대비 %", "% eye width")}
+        </span>
       </div>
       <div className="traceLabels">
         <span style={{ color: colors[0] }}>
-          ● {t("수평", "Horizontal")} {fmt(d?.irisX)}
+          ● {t("수평", "Horizontal")} {fmt(neural ? d?.gazeYaw : d?.irisX)}
         </span>
         <span style={{ color: colors[1] }}>
-          ● {t("수직", "Vertical")} {fmt(d?.irisY)}
+          ● {t("수직", "Vertical")} {fmt(neural ? d?.gazePitch : d?.irisY)}
         </span>
       </div>
       <Trend
         data={history.current}
-        keys={["irisX", "irisY"]}
-        range={[
-          [-35, 35],
-          [-35, 35],
-        ]}
+        keys={neural ? ["gazeYaw", "gazePitch"] : ["irisX", "irisY"]}
+        range={
+          neural
+            ? [
+                [-90, 90],
+                [-90, 90],
+              ]
+            : [
+                [-35, 35],
+                [-35, 35],
+              ]
+        }
         seek={seek}
       />
       <small>
-        {d?.irisX == null
+        {(neural ? d?.gazeYaw : d?.irisX) == null
           ? t(
-              "측정 보류 · 정면과 눈 해상도, 가림을 확인하세요.",
+              "측정 보류 · 얼굴 각도, 눈 해상도와 가림을 확인하세요.",
               "Unavailable · check pose, resolution and occlusion.",
             )
           : t(
@@ -402,7 +445,11 @@ export const Scope = forwardRef<
       </div>
       <div className="traceLabels">
         <span style={{ color: colors[2] }}>
-          ● {t("입 벌림", "Opening")} {fmt(row?.mouth)}%
+          ●{" "}
+          {d?.lipOpen != null
+            ? t("간격 · 제한", "Gap · limited")
+            : t("입 벌림", "Opening")}{" "}
+          {fmt(row?.mouth ?? d?.lipOpen)}%
         </span>
         <span style={{ color: colors[3] }}>
           ●{" "}
@@ -415,7 +462,7 @@ export const Scope = forwardRef<
       <Trend
         data={history.current}
         audio={samples.length ? samples : undefined}
-        keys={["mouth", "db"]}
+        keys={[d?.lipOpen != null ? "lipOpen" : "mouth", "db"]}
         range={[
           [0, 60],
           [-80, 0],

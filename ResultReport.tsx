@@ -83,7 +83,7 @@ function Findings({ data, seek }: any) {
     </section>
   );
 }
-export function ResultReport({ d, save, close, seek, rows }: any) {
+export function ResultReport({ d, save, close, seek, rows, neural }: any) {
   const [report, set] = useState(d.lastResult),
     [busy, run] = useState(false),
     [pct, progress] = useState(0),
@@ -98,7 +98,9 @@ export function ResultReport({ d, save, close, seek, rows }: any) {
     warn("");
     try {
       const data =
-        mode === "full" ? await scan(d, controller.signal, progress, rows) : {};
+        mode === "full"
+          ? await scan(d, controller.signal, progress, rows, neural)
+          : {};
       controller.signal.throwIfAborted();
       const result = await api(d.id + "/result", { mode, ...data });
       set(result);
@@ -182,6 +184,14 @@ export function ResultReport({ d, save, close, seek, rows }: any) {
                       "Report uses saved observations.",
                     )}
               </p>
+              {d.ready && neural && (
+                <p>
+                  {t(
+                    "3D 시선 · 전체 분석에서 원본과 반전 영상을 비교하므로 시간이 더 걸립니다.",
+                    "3D gaze · full scan also checks mirrored crops and takes longer.",
+                  )}
+                </p>
+              )}
               <div className="resultActions">
                 {d.ready && (
                   <button className="primary" onClick={() => generate("full")}>
@@ -290,11 +300,20 @@ export function ResultReport({ d, save, close, seek, rows }: any) {
                 )}
               </p>
             )}
+            {report.gazeRejected != null && (
+              <p>
+                {t(
+                  "3D 시선 · 좌우 반전 비교에서 각도 차이로 제외한 표본",
+                  "3D gaze · samples withheld after mirror check",
+                )}{" "}
+                {report.gazeRejected}
+              </p>
+            )}
             {report.degraded && (
               <p>
                 {t(
-                  "보조 얼굴 검출이 일부 구간에서 작동하지 않았습니다.",
-                  "Secondary detector unavailable for some samples.",
+                  "보조 얼굴 검출 또는 시선 모델이 일부 구간에서 작동하지 않았습니다.",
+                  "Secondary detector or gaze model unavailable for some samples.",
                 )}
               </p>
             )}

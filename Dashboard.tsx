@@ -341,8 +341,8 @@ export function Dashboard({
                   {face ? face.tilt + "°" : "—"} /{" "}
                   {!body
                     ? "OFF"
-                    : face?.shoulder != null
-                      ? face.shoulder + "°"
+                    : fresh && p?.shoulder != null
+                      ? p.shoulder + "°"
                       : "—"}
                 </b>
               </div>
