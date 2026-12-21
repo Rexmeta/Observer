@@ -26,6 +26,25 @@ with sync_playwright() as pw:
     assert p.locator(".scopeStrip button").count() >= 2
     if os.getenv("CAPTURE"):
         p.screenshot(path="captures/scope.png")
+    toggle = p.locator(".focusbar").get_by_text("시선 방향")
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    layer = p.locator("canvas.overlay")
+    before_layer = layer.evaluate("c => c.toDataURL()")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    p.wait_for_function(
+        "prev => document.querySelector('canvas.overlay').toDataURL() !== prev",
+        arg=before_layer,
+    )
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    p.wait_for_function(
+        "prev => document.querySelector('canvas.overlay').toDataURL() === prev",
+        arg=before_layer,
+    )
+    p.locator(".focusbar").get_by_text("확대", exact=True).click()
+    expect(p.locator(".focusbar")).to_contain_text("전체")
+    p.locator(".focusbar").get_by_text("전체", exact=True).click()
     print(p.locator(".scope").inner_text(), flush=True)
     expect(p.locator(".scope .traceLabels").first).not_to_contain_text("—")
     p.locator(".scope summary").click()

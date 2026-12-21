@@ -1,3 +1,4 @@
+import { gazeRay, paintGaze } from "./gaze";
 import { Scope, type ScopeHandle } from "./Scope";
 import { faceNames } from "./FaceMetrics";
 import { OverlayFilter } from "./stabilize";
@@ -80,6 +81,7 @@ export function Tracking({
   open,
   view,
 }: any) {
+  const [showGaze, setGaze] = useState(true);
   const [inspect, inspectMode] = useState(false);
   const scope = useRef<ScopeHandle>(null);
   const overlay = useRef<HTMLCanvasElement>(null),
@@ -102,7 +104,7 @@ export function Tracking({
   });
   const controls = useRef<any>({});
   const refs = useRef<any>({});
-  refs.current = { rows, words: session.words, cuts, zoom, audioEnd };
+  refs.current = { showGaze, rows, words: session.words, cuts, zoom, audioEnd };
   useEffect(() => {
     if (!live || !audioEnd) return;
     // Worklet batches can arrive after the associated video frame.
@@ -181,7 +183,8 @@ export function Tracking({
       raf = 0,
       pending: any = {},
       lastShown = -1;
-    const display = new OverlayFilter();
+    const display = new OverlayFilter(),
+      direction = new OverlayFilter();
     function flush() {
       if (!live && Object.keys(pending).length) {
         api(session.id + "/track", pending).catch(() => {});
@@ -252,6 +255,9 @@ export function Tracking({
         y = (h - H * s) / 2;
       const observation = observe(data, f, W, H, f?.id || 0);
       const stable = observation.quality === "usable";
+      const gaze = observation.detail;
+      const valid = stable && gaze?.irisX != null && gaze.irisY != null;
+      direction.begin(f?.id || 0, t, !valid);
       display.begin(f?.id || 0, t, !stable);
       const smooth = (p: P) => p.map((v, i) => display.point(v, i % 2 ? H : W));
       const displayBox = stable ? smooth(f.box) : f?.box;
@@ -486,23 +492,27 @@ export function Tracking({
       const box = rect(displayBox),
         [a, b, l, r, u, d] = markers.map(point);
       corners(c, box, lime, Math.min(28, (box[2] - box[0]) * 0.13));
-      line(c, mint, a, b);
-      const gaze = observation.detail;
-      if (scope.current && gaze?.irisX != null && gaze.irisY != null) {
-        // Parallel components indicate relative iris position, never a fixation point.
-        const scale = Math.min(w, h) * 0.006;
-        for (const origin of [a, b]) {
-          const target = [
-            origin[0] + gaze.irisX * scale * (mirror ? -1 : 1),
-            origin[1] + gaze.irisY * scale,
-          ];
-          line(c, "#79c6ff", origin, [target[0], origin[1]]);
-          line(c, "#ffb577", [target[0], origin[1]], target);
-          dot(c, target);
-        }
+      const ray =
+        refs.current.showGaze && valid
+          ? gazeRay(
+              a,
+              b,
+              direction.point(gaze.irisX!, 0.5),
+              direction.point(gaze.irisY!, 0.5),
+              mirror,
+              [
+                Math.max(0, x),
+                Math.max(0, y),
+                Math.min(w, x + W * s),
+                Math.min(h - 43, y + H * s),
+              ],
+            )
+          : undefined;
+      if (!ray) {
+        line(c, mint, a, b);
+        dot(c, a);
+        dot(c, b);
       }
-      dot(c, a);
-      dot(c, b);
       const angle =
         ((Math.atan2(b[1] - a[1], Math.abs(b[0] - a[0])) * 180) / Math.PI) *
         (mirror ? -1 : 1);
@@ -534,7 +544,8 @@ export function Tracking({
         c.textAlign = "center";
         c.fillText(text, xx, yy + 5);
       }
-      label(a[0] > b[0] === w - box[2] > box[0] ? a : b, mint, deg, -37);
+      if (ray) paintGaze(c, a, b, ray);
+      else label(a[0] > b[0] === w - box[2] > box[0] ? a : b, mint, deg, -37);
       label(m, peach, "MOUTH", 34);
       if (scope.current) {
         frames.current = [];
@@ -727,6 +738,9 @@ export function Tracking({
   useEffect(() => {
     if (!inspect && visible) controls.current.redraw?.();
   }, [inspect]);
+  useEffect(() => {
+    if (visible) controls.current.redraw?.();
+  }, [showGaze]);
   return (
     <>
       <canvas className="overlay" ref={overlay} hidden={!visible} />
@@ -738,6 +752,18 @@ export function Tracking({
               onClick={() => inspectMode(!inspect)}
             >
               {tr("정밀 관찰", "Detail view")}
+            </button>
+          )}
+          {(session.ready || live) && (
+            <button
+              aria-pressed={showGaze}
+              title={tr(
+                "홍채 위치 기반 추정 방향 · 원은 응시 대상이 아닙니다. 측정이 어렵거나 중앙에 가까우면 숨깁니다.",
+                "Estimated iris direction only. Hidden near center or when unreliable. The circle does not identify a target.",
+              )}
+              onClick={() => setGaze((v) => !v)}
+            >
+              ◎ {tr("시선 방향", "Gaze direction")}
             </button>
           )}
           {people.length > 1 && !focus && (
